@@ -1,7 +1,8 @@
 import {describe,it,expect,vi,afterEach} from "vitest";import http from "node:http";import sharp from "sharp";
 import {remaining,percent,claudeQuota,codexQuota,quotaStale,emptyQuota,quotaCaption} from "../src/osca/quota.js";
 import {parseOllama,parseEngines,parseMemory,parseGpu,parseBackup,hermesFromStatus,parseInferenceLog,parseGoDuration} from "../src/osca/local.js";
-import {fetchJson,Poll} from "../src/osca/io.js";import {PAGES,PAGE_NAMES,HERMES_HOME,reading,counts,type Snapshot} from "../src/osca/model.js";
+import {fetchJson,Poll} from "../src/osca/io.js";import * as io from "../src/osca/io.js";
+import {PAGES,PAGE_NAMES,HERMES_HOME,HERMES_ROOT,reading,counts,type Snapshot} from "../src/osca/model.js";
 import {OscaDashboard} from "../src/osca/dashboard.js";import {defaults} from "../src/osca/config.js";import {tiles,tile,tileSvg,render,preview,infoSvg} from "../src/osca/view.js";
 import {actionFor,Actions,selectSession} from "../src/osca/actions.js";import {inferStatus,parseCodexSignal} from "../src/osca/sessions.js";
 const snapshot=():Snapshot=>new OscaDashboard(defaults).snapshot();
@@ -74,7 +75,31 @@ describe("three complete pages and actions",()=>{
  it("both touchpoints navigate on every page; key actions depend on visible page",()=>{for(let p=0;p<3;p++){expect(actionFor(p,8)).toEqual({type:"navigate",delta:-1});expect(actionFor(p,9)).toEqual({type:"navigate",delta:1});}expect(actionFor(0,0)).toEqual({type:"session",provider:"claude"});expect(actionFor(1,0)).toMatchObject({type:"open",target:"http://127.0.0.1:9463/#cpu"});expect(actionFor(2,5)).toEqual({type:"stop"});expect(actionFor(2,7)).toMatchObject({type:"open",target:"/Volumes/OSCA-DATA/00-Control"});});
  it("one collector failure leaves the others usable",async()=>{const bad=new Poll(1,async()=>{throw Error("offline")},1,()=>-1);const good=new Poll(1,async()=>42,0,()=>-1);bad.start();good.start();await Promise.all([bad.settle(),good.settle()]);expect(bad.value).toBe(-1);expect(good.value).toBe(42);const s=snapshot();s.cpu=reading(42,"test");expect(tile(s,"cpu").lines).toContain("42 %");expect((await render(s,2))).toHaveLength(9);});
  it("slow probes are marked failed but not duplicated",async()=>{vi.useFakeTimers();let release!:(v:number)=>void;let calls=0;const p=new Poll(1,()=>{calls++;return new Promise<number>(r=>release=r);},0,()=>-1);p.start();await vi.advanceTimersByTimeAsync(15001);expect(p.value).toBe(-1);p.start(true);expect(calls).toBe(1);release(4);await p.settle();expect(p.value).toBe(-1);});
- it("safe stop requires a second press, fresh identity, and only the exact official stopper",async()=>{const run=vi.fn().mockResolvedValue("");const live=vi.fn().mockResolvedValue(reading({home:HERMES_HOME,state:"running",active:0},"test"));const a=new Actions(defaults,run,live);await a.perform({type:"stop"},snapshot());expect(run).not.toHaveBeenCalled();await a.perform({type:"stop"},snapshot());expect(run).toHaveBeenCalledTimes(1);expect(run.mock.calls[0][0]).toBe("/bin/bash");expect(run.mock.calls[0][1]).toEqual(["/Volumes/OSCA-DATA/Projects/OSCA-Hermes-Neustart-2026-10-26/Hermes Backend stoppen.command"]);});
+ it("safe stop requires a second press, fresh identity, and only the exact official stopper",async()=>{
+  const stopper = `${HERMES_ROOT}/Hermes Backend stoppen.command`;
+  const readStopper = vi.spyOn(io,"textFile").mockResolvedValue(
+   `#!/bin/bash\n"${HERMES_ROOT}/scripts/hermes-fresh" gateway status\n`
+  );
+  const run = vi.fn().mockResolvedValue("");
+  const live = vi.fn().mockResolvedValue(reading({home:HERMES_HOME,state:"running",active:0},"test"));
+  const actions = new Actions(defaults,run,live);
+  const state = snapshot();
+
+  await actions.perform({type:"stop"},state);
+  expect(live).not.toHaveBeenCalled();
+  expect(readStopper).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+
+  await expect(actions.perform({type:"stop"},state)).rejects.toThrow("Unexpected stop wrapper");
+  expect(readStopper).toHaveBeenCalledWith(stopper,4096);
+  expect(run).not.toHaveBeenCalled();
+
+  readStopper.mockResolvedValue(`#!/bin/bash\n${HERMES_ROOT}/scripts/hermes-fresh gateway stop\n`);
+  await actions.perform({type:"stop"},state);
+  await actions.perform({type:"stop"},state);
+  expect(live).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenCalledExactlyOnceWith("/bin/bash",[stopper],30000,128*1024);
+ });
  it("expired/navigation-cancelled stop confirmation cannot stop anything",async()=>{const run=vi.fn();const a=new Actions(defaults,run);await a.perform({type:"stop"},snapshot());a.resetConfirmation();await a.perform({type:"stop"},snapshot());expect(run).not.toHaveBeenCalled();a.confirmUntil=Date.now()-1;await a.perform({type:"stop"},snapshot());expect(run).not.toHaveBeenCalled();});
  it("unknown or wrong Hermes identity fails closed",async()=>{const run=vi.fn();const a=new Actions(defaults,run,async()=>reading({home:"/old",state:"running",active:0} as any,"test"));await a.perform({type:"stop"},snapshot());await expect(a.perform({type:"stop"},snapshot())).rejects.toThrow();expect(run).not.toHaveBeenCalled();});
 });
