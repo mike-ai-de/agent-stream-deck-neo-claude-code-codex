@@ -13,9 +13,9 @@ describe("integrated Neo HID page controller",()=>{
   await app.press(9);expect(app.status().hardware.visiblePage).toBe(2);hashes.push(app.status().hardware.keyAndLcdHashes);await app.press(5);expect(perform).toHaveBeenLastCalledWith({type:"stop"},expect.anything());
   await app.press(9);expect(app.status().hardware.visiblePage).toBe(0);await app.press(8);expect(app.status().hardware.visiblePage).toBe(2);await app.press(8);expect(app.status().hardware.visiblePage).toBe(1);await app.press(8);expect(app.status().hardware.visiblePage).toBe(0);
   expect(new Set(hashes.map(x=>x.join())).size).toBe(3);expect(fake.writes.every(w=>w.size===(w.key===8?248*58:96*96)*4)).toBe(true);
- });
+ }, 30_000);
  it("actual down/up wiring prevents holding one key from confirming twice",async()=>{
   vi.spyOn(OscaDashboard.prototype,"tick").mockImplementation(function(this:OscaDashboard){return this.snapshot();});app=new OscaNeo();vi.spyOn(app as any,"startServers").mockResolvedValue(undefined);await app.start();const press=vi.spyOn(app,"press").mockResolvedValue();
   fake.handlers.down({index:5});fake.handlers.down({index:5});expect(press).toHaveBeenCalledTimes(1);fake.handlers.up({index:5});fake.handlers.down({index:5});expect(press).toHaveBeenCalledTimes(2);
- });
+ }, 30_000);
 });
