@@ -22,7 +22,9 @@ function fakeDom(){
 
 describe("cockpit client script",()=>{
  it("keeps iOS 12 Safari syntax and checks for deployed cockpit revisions",()=>{
-  const script=cockpitHtml("n","test-revision").split('<script nonce="n">')[1].split("</script>")[0];
+  const html=cockpitHtml("n","test-revision");
+  expect(html).toMatch(/\.f \.bar i\{position:absolute;top:0;bottom:0;left:0;/);
+  const script=html.split('<script nonce="n">')[1].split("</script>")[0];
   expect(script).not.toMatch(/\?\.|\?\?/);
   expect(script).toContain('var pageRevision="test-revision"');
   expect(script).toContain('fetch("/api/cockpit/revision"');

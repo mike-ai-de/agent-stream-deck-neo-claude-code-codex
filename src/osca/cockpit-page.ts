@@ -89,7 +89,7 @@ canvas{display:block;width:100%}
 .f{display:grid;grid-template-columns:78px 1fr 46px;align-items:center;gap:8px;font-size:11px}
 .f .k{letter-spacing:.1em;color:var(--dim);font-weight:700}
 .f .bar{height:12px;border-radius:2px;background:var(--surface);border:1px solid var(--line);position:relative;overflow:hidden}
-.f .bar i{position:absolute;inset:0 auto 0 0;background:var(--fuel,var(--accent));box-shadow:0 0 8px color-mix(in srgb,var(--fuel,var(--accent)) 60%,transparent);transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.f .bar i{position:absolute;top:0;bottom:0;left:0;background:var(--fuel,var(--accent));box-shadow:0 0 8px color-mix(in srgb,var(--fuel,var(--accent)) 60%,transparent);transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
 .f .bar u{position:absolute;top:0;bottom:0;width:1px;background:var(--dim)}
 .f.caution .bar i{--fuel:var(--warn)}
 .f.warning .bar i{--fuel:var(--error)}
