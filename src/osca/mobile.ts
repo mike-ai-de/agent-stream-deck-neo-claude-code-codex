@@ -1,4 +1,4 @@
-import http from "node:http";import {randomBytes} from "node:crypto";import sharp from "sharp";
+import http from "node:http";import {createHash,randomBytes} from "node:crypto";import sharp from "sharp";
 import {PAGES,PAGE_NAMES,counts,type Snapshot,type Quality} from "./model.js";import {tile} from "./view.js";import {quotaStale} from "./quota.js";import {fetchJson} from "./io.js";
 import {History,modules} from "./history.js";
 import {CockpitHub} from "./cockpit.js";import {cockpitHtml,cockpitPalette} from "./cockpit-page.js";import {RANGES} from "./recorder.js";import {widgetPage,widgetScript} from "./widget.js";
@@ -130,15 +130,21 @@ addEventListener("resize",()=>{show(current,false);fit();});document.addEventLis
 tabs();loop();
 </script></body></html>`;}
 
-export interface MobileOptions {port:number;upstream:string;cacheMs?:number;history?:History;cockpit?:CockpitHub;maxStreams?:number}
+export interface MobileOptions {port:number;upstream:string;cacheMs?:number;history?:History;cockpit?:CockpitHub;maxStreams?:number;cockpitLanHost?:string}
+const cockpitLanPaths=new Set(["/cockpit","/api/cockpit","/api/cockpit/history","/api/cockpit/stream","/api/cockpit/revision","/api/mobile","/manifest.webmanifest","/cockpit-icon.png","/favicon.ico"]);
+
 export function createMobileServer(o:MobileOptions,fetchStatus:()=>Promise<any>=()=>fetchJson(`${o.upstream}/api/status`,3000,4*1024*1024)):http.Server{
  let cached:{at:number;body:string;code:number}|null=null;let icon:Buffer|null=null;let cockpitIcon:Buffer|null=null;const ttl=o.cacheMs??2000;const deleteToken=randomBytes(32).toString("hex");
+ const cockpitRevision=createHash("sha256").update(cockpitHtml("")).digest("hex");
  const api=async()=>{if(cached&&Date.now()-cached.at<ttl)return cached;try{cached={at:Date.now(),code:200,body:JSON.stringify(mobileView(await fetchStatus()))};}catch{cached={at:Date.now(),code:503,body:JSON.stringify({ok:false,error:"Neo-Dienst nicht erreichbar"})};}return cached;};
  return http.createServer((req,res)=>{void (async()=>{
-  if(!allowedHost(req.headers.host,o.port)||!['GET','HEAD','DELETE'].includes(req.method||'')){res.writeHead(403);res.end();return;}
+  const hostAllowed=o.cockpitLanHost?req.headers.host===`${o.cockpitLanHost}:${o.port}`:allowedHost(req.headers.host,o.port);
+  if(!hostAllowed||(o.cockpitLanHost&&req.method!=="GET"&&req.method!=="HEAD")||!['GET','HEAD','DELETE'].includes(req.method||'')){res.writeHead(403);res.end();return;}
   res.setHeader("Cache-Control","no-store");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","no-referrer");res.setHeader("X-Frame-Options","DENY");res.setHeader("Cross-Origin-Resource-Policy","same-origin");
   const url=new URL(req.url||"/","http://localhost"),path=url.pathname;
+  if(o.cockpitLanHost&&!cockpitLanPaths.has(path)){res.writeHead(404);res.end();return;}
   try{
+   if(path==="/api/cockpit/revision"&&o.cockpit){res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8"});res.end(req.method==="HEAD"?undefined:cockpitRevision);return;}
    const match=/^\/api\/history\/([A-Za-z]+)(?:\/(\d+))?$/.exec(path);
    if(match){const module=match[1];if(!modules.has(module)||!o.history){res.writeHead(404);res.end();return;}
     if(req.method==="DELETE"){let origin:URL;try{origin=new URL(String(req.headers.origin||""));}catch{res.writeHead(403);res.end();return;}if(origin.host!==req.headers.host||req.headers['x-osca-token']!==deleteToken||!['http:','https:'].includes(origin.protocol)){res.writeHead(403);res.end();return;}const result=match[2]?o.history.removePoint(module,Number(match[2])):o.history.remove(module);res.writeHead(200,{"Content-Type":"application/json"});res.end(JSON.stringify({ok:true,deleted:Number(result.changes)}));return;}
@@ -157,7 +163,7 @@ export function createMobileServer(o:MobileOptions,fetchStatus:()=>Promise<any>=
     const hub=o.cockpit;const send=(f:unknown)=>{res.write("data: "+JSON.stringify(f)+"\n\n");};send(hub.frame());const off=hub.subscribe(send);
     const ping=setInterval(()=>res.write(": ping\n\n"),15000);req.on("close",()=>{off();clearInterval(ping);});return;
    }
-   if(path==="/cockpit"&&o.cockpit){const nonce=randomBytes(16).toString("base64");res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":`default-src 'none'; img-src 'self'; manifest-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`});res.end(req.method==="HEAD"?undefined:cockpitHtml(nonce));return;}
+   if(path==="/cockpit"&&o.cockpit){const nonce=randomBytes(16).toString("base64");res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":`default-src 'none'; img-src 'self'; manifest-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`});res.end(req.method==="HEAD"?undefined:cockpitHtml(nonce,cockpitRevision));return;}
    if(path==="/cockpit-icon.png"||path==="/favicon.ico"){cockpitIcon??=await sharp(Buffer.from(COCKPIT_ICON)).png().toBuffer();res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"max-age=86400"});res.end(req.method==="HEAD"?undefined:cockpitIcon);return;}
    if(path==="/api/mobile"){const r=await api();res.writeHead(r.code,{"Content-Type":"application/json; charset=utf-8"});res.end(req.method==="HEAD"?undefined:r.body);return;}
    if(path==="/icon.png"||path==="/apple-touch-icon.png"){icon??=await sharp(Buffer.from(ICON)).png().toBuffer();res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"max-age=86400"});res.end(req.method==="HEAD"?undefined:icon);return;}

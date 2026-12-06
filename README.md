@@ -117,3 +117,20 @@ Einen neuen Build in die laufende Installation zu übernehmen und ihn wieder zur
 ## Lizenz
 
 MIT, siehe [LICENSE](LICENSE). Originalprojekt von Manuel Burgschachner.
+
+### Flight Deck im privaten WLAN
+
+Der Mobile-Dienst kann zusätzlich an der privaten IPv4-Adresse eines
+explizit konfigurierten Interfaces lauschen. Setze dafür im LaunchAgent
+`OSCA_COCKPIT_LAN_INTERFACE` auf das Heimnetz-Interface des Macs, z. B. `en0`,
+und lade den Dienst neu. Rufe im selben WLAN
+`http://<LAN-IP-des-Macs>:9464/cockpit` auf. Eine DHCP-Reservierung hält den
+Link bei Neustarts stabil. Der zusätzliche Listener beschränkt sich auf
+lesende Cockpit-Routen. Der Zugriff setzt ein vertrauenswürdiges lokales
+Netz voraus. Die Variable weglassen, um den WLAN-Zugriff zu deaktivieren.
+
+Beide Zugänge verwenden dieselbe Cockpit-Seite aus `src/osca/cockpit-page.ts`.
+Der Browser prüft einmal pro Minute die Revision der ausgelieferten Seite und
+lädt sie bei einem neuen Deployment selbstständig neu. Das Client-Skript und
+wesentliche CSS-Deklarationen müssen mit Safari unter iOS 12 kompatibel
+bleiben. Auf dem iPad kann die Webseite zum Home-Bildschirm hinzugefügt werden.

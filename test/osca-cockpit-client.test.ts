@@ -21,6 +21,12 @@ function fakeDom(){
 }
 
 describe("cockpit client script",()=>{
+ it("keeps iOS 12 Safari syntax and checks for deployed cockpit revisions",()=>{
+  const script=cockpitHtml("n","test-revision").split('<script nonce="n">')[1].split("</script>")[0];
+  expect(script).not.toMatch(/\?\.|\?\?/);
+  expect(script).toContain('var pageRevision="test-revision"');
+  expect(script).toContain('fetch("/api/cockpit/revision"');
+ });
  it("keeps the two instrument columns equal and stacks the three rate lines so busy engines cannot widen the page",()=>{
   const html=cockpitHtml("n");
   expect(html).toContain(".row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)");

@@ -3,6 +3,7 @@ import {History} from "../src/osca/history.js";
 import {fetchJson} from "../src/osca/io.js";
 import {CockpitHub} from "../src/osca/cockpit.js";
 import {FlightRecorder} from "../src/osca/recorder.js";
+import {networkInterfaces} from "node:os";
 import {existsSync} from "node:fs";
 const port=Number(process.env.OSCA_MOBILE_PORT||9464);const upstream=process.env.OSCA_NEO_URL||"http://127.0.0.1:9463";
 const history=new History(process.env.OSCA_NEO_HISTORY_DB||"/Volumes/OSCA-DATA/Projects/OSCA/Neo/data/history.sqlite",Number(process.env.OSCA_HISTORY_DAYS||30));
@@ -17,4 +18,12 @@ const strataMetricsUrl="http://127.0.0.1:18080/metrics";
 const cockpit=new CockpitHub({sensorsBin,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl}).start();
 const server=createMobileServer({port,upstream,history,cockpit});
 server.listen(port,"127.0.0.1",()=>console.log(`OSCA Neo mobile: http://127.0.0.1:${port} (read-only, upstream ${upstream})`));
-for(const sig of ["SIGTERM","SIGINT"] as const)process.on(sig,()=>{clearInterval(historyTimer);cockpit.stop();server.closeAllConnections?.();server.close(()=>{history.close();recorder.close();process.exit(0);});});
+const lanInterface=process.env.OSCA_COCKPIT_LAN_INTERFACE;
+const lanHost=lanInterface&&networkInterfaces()[lanInterface]?.find(({family,address})=>family==="IPv4"&&/^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(address))?.address;
+const lanServer=lanHost?createMobileServer({port,upstream,cockpit,cockpitLanHost:lanHost}):undefined;
+if(lanInterface&&!lanServer)console.warn(`Cockpit-WLAN: keine private IPv4-Adresse auf ${lanInterface}`);
+if(lanServer){
+ lanServer.on("error",error=>console.error("Cockpit-WLAN:",error.message));
+ lanServer.listen(port,lanHost,()=>console.log(`Cockpit-WLAN: http://${lanHost}:${port}/cockpit`));
+}
+for(const sig of ["SIGTERM","SIGINT"] as const)process.on(sig,()=>{clearInterval(historyTimer);cockpit.stop();lanServer?.close();lanServer?.closeAllConnections();server.closeAllConnections?.();server.close(()=>{history.close();recorder.close();process.exit(0);});});
