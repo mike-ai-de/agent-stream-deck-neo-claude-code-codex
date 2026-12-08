@@ -187,6 +187,29 @@ describe("token ledger integration",()=>{
 });
 
 describe("flight recorder",()=>{
+ it("records new model instances and sums simultaneous input and output without legacy double counting",()=>{
+  const recorder=new FlightRecorder(":memory:");
+  try{
+   const base=cockpitFrame({sensors:null,llm:null,orca:null,status:null,now});
+   const model={engine:"strata" as const,model:"unbekanntes-neues-modell",active:1,context:null,contextBasis:null};
+   const writer={...model,id:"strata-new",state:"writing" as const,inputRate:null,outputRate:92.5};
+   const reader={...model,id:"strata-reader",state:"reading" as const,inputRate:210,outputRate:null};
+   const legacy={phase:"writing" as const,tps:300,lastTps:null,prefillTps:null,progress:null};
+   recorder.record({...base,modelInstances:[writer]},now);
+   recorder.record({...base,strata:legacy,modelInstances:[
+    writer,{...writer,id:"strata-other",outputRate:30},reader,
+    {...reader,id:"inkling",engine:"inkling",inputRate:75},
+    {...writer,id:"strata-idle",state:"idle",active:0,outputRate:500},
+   ]},now+1000);
+   recorder.record({...base,modelInstances:[{...writer,outputRate:null},{...reader,state:"unknown"}]},now+2000);
+   recorder.record({...base,modelInstances:[{...writer,state:"unknown",outputRate:null}]},now+3000);
+   recorder.record({...base,modelInstances:[{...writer,state:"idle",active:0,outputRate:null}]},now+4000);
+   const series=recorder.series("1m",240,now+5000);
+   expect(series.points.map(point=>[point[3],point[5]])).toEqual([[92.5,0],[122.5,285],[null,0],[null,null],[0,0]]);
+   expect(series.peak).toEqual({out:122.5,in:285});
+  }finally{recorder.close();}
+ });
+
  it("restores one-minute Strata graphs and keeps the latest measured rates past the window",()=>{
   const recorder=new FlightRecorder(":memory:");
   const now=Date.now();

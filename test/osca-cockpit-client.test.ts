@@ -2,6 +2,7 @@ import { describe,it,expect } from "vitest";
 import vm from "node:vm";
 import { cockpitHtml } from "../src/osca/cockpit-page.js";
 import { cockpitFrame,parseStrataMetrics } from "../src/osca/cockpit.js";
+import { catalogFromInventory,strataInstance } from "../src/osca/flightdeck/models.js";
 
 // Runs the real cockpit client script against a minimal fake DOM: catches runtime errors and name collisions
 // (e.g. a variable overwriting a function) that type checks cannot see.
@@ -29,13 +30,14 @@ describe("cockpit client script",()=>{
   expect(script).toContain('var pageRevision="test-revision"');
   expect(script).toContain('fetch("/api/cockpit/revision"');
  });
- it("keeps the two instrument columns equal and stacks the three rate lines so busy engines cannot widen the page",()=>{
+ it("replaces the fixed model gauge with a responsive live table and a native details control",()=>{
   const html=cockpitHtml("n");
-  expect(html).toContain(".row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)");
-  expect(html).toContain('<div class="sub rates"><b class="mono" id="strataRate">');
-  expect(html).toContain(".sub.rates{flex-direction:column");
-  expect(html).toContain(".deck{max-width:520px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}");
-  expect(html).toMatch(/\.llm \.m\{flex:1;min-width:0;/);
+  expect(html).not.toContain('id="gTps"');
+  expect(html).not.toContain('id="strataRate"');
+  expect(html).toContain('.model-live table{width:100%;border-collapse:collapse;table-layout:fixed');
+  expect(html).toContain('<details class="model-stock" id="modelStock">');
+  for(const id of ["gCpu","sCpu","gGpu","sGpu","chipValue","sTemp"])expect(html).toContain('id="'+id+'"');
+  expect(html).not.toContain('id="gTemp"');
  });
  it("runs, draws, applies live data and switches all ranges without errors or overwritten functions",async()=>{
   const html=cockpitHtml("n");const script=html.split('<script nonce="n">')[1].split("</script>")[0];
@@ -61,9 +63,6 @@ describe("cockpit client script",()=>{
   await new Promise(res=>setImmediate(res));
   expect(sandbox.series("tps")).toEqual([21.8]);
   expect(document.getElementById("tpsSub").textContent).toBe("LAST OUT 21.8");
-  let dial: any;
-  const drawDial=sandbox.splitGauge;
-  sandbox.splitGauge=(canvas:unknown,options:unknown)=>{dial=options;drawDial(canvas,options);};
   const frame=cockpitFrame({sensors:{t:Date.now(),cpu:12,cores:[10,20,30],gpu:99,temp:{max:66,avg:60,hottest:70,sensors:60},thermal:"fair",swap:0,pressure:1},llm:{phase:"reading",tps:null,lastTps:15,prefillTps:480,progress:0.4},orca:null,status:null,
    tokens:{init:"2026-10-25",at:Date.now(),ranges:{h1:{requests:1,inNew:1,inTotal:2,out:3},h24:{requests:1,inNew:1,inTotal:2,out:3},month:{requests:1,inNew:1,inTotal:2,out:3},year:{requests:1,inNew:1,inTotal:2,out:3},total:{requests:5496,inNew:41012027,inTotal:250782518,out:7151608}},perDay:{inNew:1,out:1}}});
   let frameTime=Date.now()+1800;
@@ -74,54 +73,39 @@ describe("cockpit client script",()=>{
    expect(row.querySelector(".v").textContent).toBe(value);
    expect(row.querySelector("i").style.width).toBe(value);
   }
-  sandbox.apply(frame);run(8);
-  expect(document.getElementById("strataRate").textContent).toBe("STRATA OFFLINE");
-  expect(dial).toMatchObject({primary:"ollama",direction:"IN",text:"480"});
-  sandbox.apply({...frame,strata:parseStrataMetrics({live:{state:"generating",tok_s:108}})});
-  run(16);
-  expect(document.getElementById("strataRate").textContent).toBe("STRATA OUT 108.0");
-  expect(dial).toMatchObject({primary:"strata",direction:"OUT",text:"108.0",measured:true});
-  expect(document.getElementById("llmM").textContent).toBe("STRATA · ACTIVE");
-  expect(dial.ollama).toBeLessThan(0);
-  expect(sandbox.anim.strataSplit).toBeGreaterThan(0.5);
-  sandbox.apply({...frame,strata:parseStrataMetrics({live:{state:"reading",prefill_tok_s_mean:1629}})});
-  run(16);
-  expect(document.getElementById("strataRate").textContent).toBe("STRATA IN 1629");
-  expect(dial).toMatchObject({primary:"strata",direction:"IN",text:"1629"});
-  expect(dial.strata).toBeLessThan(-0.75);
-  const idleOllama={...frame.llm,phase:"idle" as const};
-  sandbox.apply({...frame,llm:idleOllama,strata:parseStrataMetrics({live:{state:"generating"}})});run(8);
-  expect(dial).toMatchObject({primary:"strata",direction:"OUT",text:"—",measured:false});
-  sandbox.apply({...frame,llm:idleOllama,strata:parseStrataMetrics({live:{state:"idle"}})});run(8);
-  expect(dial).toMatchObject({direction:"",text:"IDLE"});
-  sandbox.apply(frame);run(8);
-  // LLM row: Inkling or Strata loaded counts as a loaded model even when Ollama holds none.
-  const noOllama={...frame,llm:{...frame.llm,phase:"idle" as const,model:null,loaded:false,engines:[]}};
-  sandbox.apply(noOllama);expect(document.getElementById("llmM").textContent).toBe("NO MODEL LOADED");
-  const idleLlm={phase:"idle" as const,tps:null,lastTps:null,prefillTps:null,progress:null};
-  const loadedInkling={...noOllama,inkling:idleLlm,llm:{...noOllama.llm,model:"inkling-2-mini",loaded:true,engines:[{kind:"inkling" as const,model:"inkling-2-mini"}]}};
-  sandbox.apply(loadedInkling);expect(document.getElementById("llmM").textContent).toBe("LOADED · inkling-2-mini");
-  expect(document.getElementById("llm").className).toBe("llm loaded");
-  sandbox.apply({...loadedInkling,llm:{...loadedInkling.llm,engines:[{kind:"ollama" as const,model:"osca-qwen3.8:27b-q8-128k"},...loadedInkling.llm.engines]}});
-  expect(document.getElementById("llmM").textContent).toBe("LOADED · osca-qwen3.8:27b-q8-128k · inkling-2-mini");
-  expect(document.getElementById("llmM").children.filter((node:any)=>typeof node!=="string").map((node:any)=>node.style.color)).toEqual(["#3FD0F0","#5ED39A"]);
-  sandbox.apply({...loadedInkling,inkling:{...idleLlm,phase:"writing" as const,tps:35}});run(4);
-  expect(document.getElementById("llmM").textContent).toBe("INKLING · ACTIVE");
-  expect(document.getElementById("llmP").textContent).toBe("WRITING");
-  // Centre readout: follows the working engine; colour = engine; a held engine yields only after 3 s.
-  const quiet={...frame,llm:{...frame.llm,phase:"idle" as const,tps:null,prefillTps:null},strata:null,inkling:null};
-  sandbox.apply(quiet);run(8);expect(dial).toMatchObject({direction:"",text:"IDLE"});
-  sandbox.apply({...quiet,inkling:{phase:"reading" as const,tps:null,lastTps:null,prefillTps:450,progress:null}});run(4);
-  expect(dial).toMatchObject({primary:"inkling",direction:"IN",text:"450",measured:true});
-  sandbox.apply({...quiet,inkling:{phase:"reading" as const,tps:null,lastTps:null,prefillTps:null,progress:null}});run(2);
-  expect(dial).toMatchObject({primary:"inkling",direction:"IN",text:"—",measured:false});
-  const busyBoth={...quiet,inkling:{phase:"writing" as const,tps:35,lastTps:null,prefillTps:null,progress:null},strata:{phase:"writing" as const,tps:90,lastTps:null,prefillTps:null,progress:null}};
-  sandbox.apply(busyBoth);run(4);expect(dial).toMatchObject({primary:"inkling",direction:"OUT",text:"35.0"}); // held, 1.2 s
-  run(12);expect(dial).toMatchObject({primary:"strata",direction:"OUT",text:"90.0"}); // after 3 s Strata takes over
-  sandbox.apply({...busyBoth,strata:null});run(14);expect(dial).toMatchObject({primary:"inkling",direction:"OUT",text:"35.0"});
-  sandbox.apply({...quiet,llm:{...quiet.llm,phase:"reading" as const,prefillTps:300}});run(14);
-  expect(dial).toMatchObject({primary:"ollama",direction:"IN",text:"300"});
-  sandbox.apply(quiet);run(2);expect(dial).toMatchObject({direction:"",text:"IDLE"});
+  const qwen3="qwen3.8-flash-next-iq3_s",qwen4="qwen4-35b-a3b-ud-q4-k-xl";
+  const old={engine:{model:qwen3,max_context:250000},live:{state:"reading",prefill_tok_s_mean:1629}};
+  const next={engine:{model:qwen4,max_context:98304},live:{state:"generating",tok_s:0,running:1}};
+  const instances=[
+   strataInstance("strata-18080",old,parseStrataMetrics(old))!,
+   strataInstance("strata-18081",next,parseStrataMetrics(next))!,
+  ];
+  expect(instances.map(row=>[row.model,row.inputRate,row.outputRate])).toEqual([[qwen3,1629,null],[qwen4,null,0]]);
+  const inventory={schema_version:1,models:[{id:"gguf:test",engine:"strata",name:"Qwen4 UD-Q4_K_XL",
+   storage_complete:true,documented_max_context:{value:1048576,source:"GGUF-Dateikopf: Feld qwen4exp.context_length"}}]};
+  const modelCatalog=catalogFromInventory(inventory,{releases:[{storage_id:"gguf:test",alias:qwen4,context_profile:"qwen4-96k"}]},
+   {profiles:[{id:"qwen4-96k",status:"unerprobt",recommended_context_per_request:98304,output_reserve:8000}]});
+  sandbox.apply({...frame,modelInstances:instances,modelCatalog});run(8);
+  expect(document.getElementById("chipValue").textContent).toBe("66,0 °C");
+  expect(document.getElementById("therm").textContent).toBe("FAIR");
+  expect(document.getElementById("tAvg").textContent).toBe("60 / 70 °C");
+  const rows=document.getElementById("modelLive").children[0].children[1].children;
+  expect(rows.map((row:any)=>row.attrs["data-instance"])).toEqual(["strata-18080","strata-18081"]);
+  expect(rows[0].textContent).toMatch(/Qwen3.8 Flash Next.*Liest.*1.629—/);
+  expect(rows[1].textContent).toMatch(/Qwen4 35B A3B.*Schreibt.*—0/);
+  expect(document.getElementById("modelStockList").textContent).toContain("Dokumentierter Kontext 1.048.576");
+  expect(document.getElementById("modelStockList").textContent).toContain("Empfehlung 98.304");
+  expect(document.getElementById("modelStockList").textContent).toContain("Serverfenster 98.304");
+  document.getElementById("modelStock").open=true;
+  const unloaded={...next,live:{state:"unloaded"}};
+  sandbox.apply({...frame,modelCatalog,modelInstances:[strataInstance("strata-18081",unloaded,parseStrataMetrics(unloaded))]});
+  expect(document.getElementById("modelStock").open).toBe(true);
+  expect(document.getElementById("modelLive").textContent).toContain("Qwen4 35B A3BSTRATAEntladen——");
+  expect(document.getElementById("modelStockList").textContent).toContain("Entladen");
+  sandbox.apply({...frame,temp:{...frame.temp,max:null}});
+  expect(document.getElementById("chipValue").textContent).toBe("—");
+  sandbox.renderLiveModels([],true);
+  expect(document.getElementById("modelLive").textContent).toBe("Keine aktuellen Modelldaten");
   sandbox.apply(frame);run(8);
   for(const r of ["1h","24h","7d","30d","live"]){try{handlers["rng-"+r]();}catch(e){errors.push(e);}await new Promise(res=>setImmediate(res));run(3);}
   for(const t of ["h1","h24","month","year","total"]){try{handlers["trng-"+t]();}catch(e){errors.push(e);}}

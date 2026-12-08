@@ -10,6 +10,14 @@ import type {CockpitFrame} from "./cockpit.js";
 export const RANGES:Record<string,number>={"1m":60e3,"1h":3600e3,"24h":86400e3,"7d":7*86400e3,"30d":30*86400e3};
 export type SeriesPoint=[t:number,cpu:number|null,gpu:number|null,tps:number|null,temp:number|null,tpsIn:number|null];
 
+function instanceRate(instances:CockpitFrame["modelInstances"],phase:"reading"|"writing",key:"inputRate"|"outputRate"):number|null{
+ const active=instances.filter(instance=>instance.state===phase);
+ const rates=active.map(instance=>instance[key]).filter((rate):rate is number=>rate!==null&&Number.isFinite(rate)&&rate>=0);
+ if(rates.length)return rates.reduce((sum,rate)=>sum+rate,0);
+ if(active.length||instances.every(instance=>instance.state==="unknown"))return null;
+ return 0;
+}
+
 export class FlightRecorder{
  private db:DatabaseSync;private insert:StatementSync;private lastPrune=0;
  constructor(file:string,readonly retentionDays=30){
@@ -22,15 +30,16 @@ export class FlightRecorder{
   this.insert=this.db.prepare("INSERT OR REPLACE INTO samples(t,cpu,gpu,tps,temp,swap,tps_in) VALUES(?,?,?,?,?,?,?)");
  }
  record(f:CockpitFrame,now=f.t):void{
-  if(!f.sources.sensors&&!f.sources.llm&&!f.strata)return;
-  const peak=(phase:"reading"|"writing",key:"tps"|"prefillTps")=>{
+  if(!f.sources.sensors&&!f.sources.llm&&!f.strata&&!f.modelInstances.length)return;
+  const legacyRate=(phase:"reading"|"writing",key:"tps"|"prefillTps")=>{
    const ollama=f.llm.phase===phase?f.llm[key]:null;
    const strata=f.strata?.phase===phase?f.strata[key]:null;
    if(ollama!=null||strata!=null)return Math.max(ollama??0,strata??0);
    return f.llm.phase==="unknown"&&(!f.strata||f.strata.phase==="unknown")?null:0;
   };
-  const tps=peak("writing","tps");
-  const tpsIn=peak("reading","prefillTps");
+  const instances=f.modelInstances;
+  const tps=instances.length?instanceRate(instances,"writing","outputRate"):legacyRate("writing","tps");
+  const tpsIn=instances.length?instanceRate(instances,"reading","inputRate"):legacyRate("reading","prefillTps");
   this.insert.run(Math.floor(now/1000)*1000,f.live.cpu,f.live.gpu,tps,f.temp.max,f.memory.swapBytes,tpsIn);
   if(now-this.lastPrune>3600e3)this.prune(now);
  }

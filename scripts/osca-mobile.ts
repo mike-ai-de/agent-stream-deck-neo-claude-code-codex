@@ -3,7 +3,8 @@ import {History} from "../src/osca/history.js";
 import {fetchJson} from "../src/osca/io.js";
 import {CockpitHub} from "../src/osca/cockpit.js";
 import {FlightRecorder} from "../src/osca/recorder.js";
-import {networkInterfaces} from "node:os";
+import {homedir,networkInterfaces} from "node:os";
+import path from "node:path";
 import {existsSync} from "node:fs";
 const port=Number(process.env.OSCA_MOBILE_PORT||9464);const upstream=process.env.OSCA_NEO_URL||"http://127.0.0.1:9463";
 const history=new History(process.env.OSCA_NEO_HISTORY_DB||"/Volumes/OSCA-DATA/Projects/OSCA/Neo/data/history.sqlite",Number(process.env.OSCA_HISTORY_DAYS||30));
@@ -15,7 +16,17 @@ const orcaBin=process.env.OSCA_ORCA_BIN||["/opt/homebrew/bin/orca","/usr/local/b
 const recorder=new FlightRecorder(process.env.OSCA_RECORDER_DB||"/Volumes/OSCA-DATA/Projects/OSCA/Neo/data/cockpit-recorder.sqlite",Number(process.env.OSCA_RECORDER_DAYS||30));
 const ledgerUrl=process.env.OSCA_LEDGER_URL||"http://127.0.0.1:9466";
 const strataMetricsUrl="http://127.0.0.1:18080/metrics";
-const cockpit=new CockpitHub({sensorsBin,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl}).start();
+const additionalStrataMetricsUrls=(process.env.OSCA_STRATA_MODEL_PORTS||"18081").split(",")
+ .map(port=>port.trim()).filter(port=>/^\d{1,5}$/.test(port)&&Number(port)>0&&Number(port)<=65535)
+ .map(port=>"http://127.0.0.1:"+Number(port)+"/metrics");
+const modelCatalog={
+ kitRoot:process.env.OSCA_MODEL_CATALOG_KIT||path.join(homedir(),".local/share/mike-kit/releases/0.6.0-rc.69"),
+ coreRoot:process.env.OSCA_MODEL_CORE_ROOT||"/Volumes/OSCA-CORE",
+ python:process.env.OSCA_MODEL_CATALOG_PYTHON||(existsSync("/opt/anaconda3/bin/python3.14")?"/opt/anaconda3/bin/python3.14":"/usr/bin/python3"),
+};
+// Flight-Deck-Anbindung: read-only data dir of the Token Ledger (its journals) for the local evidence side.
+const flightdeckDataDir=process.env.OSCA_LEDGER_DATA||"/Volumes/OSCA-DATA/Projects/OSCA/Token-Ledger/data";
+const cockpit=new CockpitHub({sensorsBin,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl,additionalStrataMetricsUrls,modelCatalog,flightdeckDataDir}).start();
 const server=createMobileServer({port,upstream,history,cockpit});
 server.listen(port,"127.0.0.1",()=>console.log(`OSCA Neo mobile: http://127.0.0.1:${port} (read-only, upstream ${upstream})`));
 const lanInterface=process.env.OSCA_COCKPIT_LAN_INTERFACE;

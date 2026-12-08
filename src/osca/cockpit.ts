@@ -1,8 +1,11 @@
 import {spawn,type ChildProcess} from "node:child_process";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {command,fetchJson,tail} from "./io.js";
+import {flightdeckFrame,type FlightdeckFrame} from "./flightdeck/index.js";
+import {modelRates,readModelCatalog,strataInstance,type CatalogOptions,type ModelCatalog,type ModelInstance} from "./flightdeck/models.js";
 import type {FlightRecorder} from "./recorder.js";
 
 // Live data for the OSCA cockpit page. Read-only: a native sampler (osca-sensors), the Ollama server log,
@@ -27,6 +30,9 @@ export interface CockpitFrame{
  agents:{claude:{lamp:Lamp;open:number;working:number};codex:{lamp:Lamp;working:number;partial:boolean};hermes:{lamp:Lamp;whatsapp:string|null};orca:{lamp:Lamp;terminals:number;active:number;pi:number;piActive:number}};
  quota:{claude:{h5:QuotaWindow;d7:QuotaWindow};codex:{h5:QuotaWindow;d7:QuotaWindow}};
  tokens:TokenTotals|null;
+ flightdeck:FlightdeckFrame|null;
+ modelInstances:ModelInstance[];
+ modelCatalog:ModelCatalog;
  alerts:Alert[];
  sources:{sensors:boolean;neo:boolean;orca:boolean;llm:boolean;ledger:boolean};
 }
@@ -141,7 +147,7 @@ export function inklingFlow(previous:SlotSample[],cur:SlotSample):{samples:SlotS
  return {samples,tps,prefillTps};
 }
 
-export interface CockpitInputs{sensors:SensorFrame|null;llm:LlmState|null;strata?:LlmState|null;inkling?:LlmState|null;strataModel?:string|null;inklingModel?:string|null;orca:OrcaState|null;status:any|null;tokens?:TokenTotals|null;now?:number}
+export interface CockpitInputs{sensors:SensorFrame|null;llm:LlmState|null;strata?:LlmState|null;inkling?:LlmState|null;strataModel?:string|null;inklingModel?:string|null;orca:OrcaState|null;status:any|null;tokens?:TokenTotals|null;flightdeck?:FlightdeckFrame|null;modelInstances?:ModelInstance[];modelCatalog?:ModelCatalog;now?:number}
 export function cockpitFrame(i:CockpitInputs):CockpitFrame{
  const now=i.now??Date.now();const s=i.status?.snapshot;const sensors=i.sensors&&now-i.sensors.t<5000?i.sensors:null;
  const sessions=(x:any)=>Array.isArray(x?.value?.sessions)?x.value.sessions:[];
@@ -153,11 +159,21 @@ export function cockpitFrame(i:CockpitInputs):CockpitFrame{
  const models:any[]=Array.isArray(s?.ollama?.value?.models)?s.ollama.value.models:[];
  const llm=i.llm??{phase:"unknown" as LlmPhase,tps:null,lastTps:null,prefillTps:null,progress:null};
  // "Loaded" means any local engine holds a model: Ollama (api/ps), Strata (metrics state not unloaded), Inkling (slots answer).
- const engines:LoadedEngine[]=[
+ const instances=i.modelInstances??[
+  ...models.map((m:any,index):ModelInstance=>({id:"ollama-"+index,engine:"ollama",model:String(m?.name??"Ollama"),
+   state:models.length===1?llm.phase:"unknown",active:null,...modelRates(models.length===1?llm:null),
+   context:null,contextBasis:null})),
+  ...(i.strataModel?[{id:"strata",engine:"strata" as const,model:i.strataModel,state:i.strata?.phase??"unknown",
+   active:null,...modelRates(i.strata??null),context:null,contextBasis:null}]:[]),
+  ...(i.inkling&&i.inklingModel?[{id:"inkling",engine:"inkling" as const,model:i.inklingModel,state:i.inkling.phase,
+   active:null,...modelRates(i.inkling),context:null,contextBasis:null}]:[]),
+ ];
+ const engines:LoadedEngine[]=i.modelInstances?instances.filter(x=>x.state!=="unloaded").map(({engine,model})=>({kind:engine,model})):[
+
   ...(models.length?[{kind:"ollama" as const,model:String(models[0]?.name??"ollama")}]:[]),
   ...(i.strataModel?[{kind:"strata" as const,model:i.strataModel}]:[]),
   ...(i.inkling?[{kind:"inkling" as const,model:i.inklingModel||"inkling"}]:[])];
- const engineActive=llm.phase==="reading"||llm.phase==="writing"||[i.strata,i.inkling].some(x=>x?.phase==="reading"||x?.phase==="writing");
+ const engineActive=llm.phase==="reading"||llm.phase==="writing"||instances.some(x=>x.state==="reading"||x.state==="writing")||[i.strata,i.inkling].some(x=>x?.phase==="reading"||x?.phase==="writing");
  const q=(qq:any,label:string):QuotaWindow=>{const w=Array.isArray(qq?.windows)?qq.windows.find((x:any)=>x?.label===label):null;return {remaining:typeof w?.remaining==="number"?w.remaining:null,reset:typeof w?.reset==="number"?w.reset:null};};
  const thermal=sensors?.thermal??"unknown";const tMax=sensors?.temp?.max??null;
  const thermalLevel:Level=thermal==="critical"?"warning":thermal==="serious"?"caution":"ok";const sensorLevel=level(tMax,LIMITS.temp.caution,LIMITS.temp.warning);
@@ -180,6 +196,9 @@ export function cockpitFrame(i:CockpitInputs):CockpitFrame{
   },
   quota:{claude:{h5:q(s?.claudeQuota,"5h"),d7:q(s?.claudeQuota,"7d")},codex:{h5:q(s?.codexQuota,"5h"),d7:q(s?.codexQuota,"7d")}},
   tokens:i.tokens??null,
+  flightdeck:i.flightdeck??null,
+  modelInstances:instances,
+  modelCatalog:i.modelCatalog??{state:"loading",models:[]},
   alerts:[],
   sources:{sensors:!!sensors,neo:!!s,orca:!!i.orca,llm:!!i.llm,ledger:!!i.tokens},
  };
@@ -195,14 +214,20 @@ export function alerts(f:CockpitFrame):Alert[]{
  const quota=(name:string,w:QuotaWindow)=>{if(w.remaining===null)return;const l=w.remaining<=LIMITS.quota.warning?"warning":w.remaining<=LIMITS.quota.caution?"caution":"ok";if(l!=="ok")a.push({level:l,text:`${name} QUOTA ${Math.round(w.remaining)}% LEFT`});};
  quota("CLAUDE 5H",f.quota.claude.h5);quota("CLAUDE 7D",f.quota.claude.d7);quota("CODEX 5H",f.quota.codex.h5);quota("CODEX 7D",f.quota.codex.d7);
  if(!f.sources.sensors)a.push({level:"caution",text:"SENSOR LINK LOST"});
+ if(f.flightdeck?.import.status==="fehler")a.push({level:"warning",text:"LEDGER IMPORT ERROR"});
+ if(f.flightdeck&&f.flightdeck.offiziell===null)a.push({level:"caution",text:"LEDGER OFFIZIELL NICHT VERFUEGBAR"});
  if(!f.sources.neo)a.push({level:"caution",text:"NEO STATUS UNAVAILABLE"});
  return a.sort((x,y)=>(x.level==="warning"?0:1)-(y.level==="warning"?0:1));
 }
 
-export interface HubOptions{sensorsBin:string;upstream:string;orcaBin?:string|null;ollamaLog?:string;intervalMs?:number;recorder?:FlightRecorder|null;ledgerUrl?:string|null;strataMetricsUrl?:string}
+export interface HubOptions{sensorsBin:string;upstream:string;orcaBin?:string|null;ollamaLog?:string;intervalMs?:number;recorder?:FlightRecorder|null;ledgerUrl?:string|null;strataMetricsUrl?:string;additionalStrataMetricsUrls?:string[];modelCatalog?:CatalogOptions;flightdeckDataDir?:string|null}
 export class CockpitHub{
- private sensors:SensorFrame|null=null;private llm:LlmState|null=null;private orca:OrcaState|null=null;private status:any=null;private tokens:TokenTotals|null=null;
+ private sensors:SensorFrame|null=null;private llm:LlmState|null=null;private orca:OrcaState|null=null;private status:any=null;private tokens:TokenTotals|null=null;private ledgerBody:any=null;private ledgerError:string|null=null;private flightdeck:FlightdeckFrame|null=null;
  private strata:LlmState|null=null;
+ private strataInstances=new Map<string,ModelInstance>();
+ private ollamaInstances:ModelInstance[]=[];
+ private inklingInstance:ModelInstance|null=null;
+ private modelCatalog:ModelCatalog={state:"loading",models:[]};
  private inkling:LlmState|null=null;
  private inklingSamples:SlotSample[]=[];
  private inklingModel:string|null=null;private inklingModelAt=0;private strataModel:string|null=null;
@@ -215,13 +240,27 @@ export class CockpitHub{
   every(1000,()=>this.pollLlm());
   every(1000,()=>this.pollInkling());
   const strataMetricsUrl=this.o.strataMetricsUrl;
-  if(strataMetricsUrl)every(1000,()=>this.pollStrata(strataMetricsUrl));
+  if(strataMetricsUrl)every(1000,()=>this.pollStrata(strataMetricsUrl,true));
+  for(const url of new Set(this.o.additionalStrataMetricsUrls??[])){
+   if(url!==strataMetricsUrl)every(1000,()=>this.pollStrata(url,false));
+  }
+  every(2000,()=>this.pollOllamaModels());
+  if(this.o.modelCatalog){
+   const options=this.o.modelCatalog;
+   every(60000,async()=>{try{this.modelCatalog=await readModelCatalog(options);}
+    catch{this.modelCatalog={state:"unavailable",models:[]};}});
+  }
   if(this.o.recorder){const rec=this.o.recorder;this.timers.push(setInterval(()=>{try{rec.record(this.frame());}catch{}},1000));}every(3000,()=>this.pollOrca());every(2000,()=>this.pollStatus());if(this.o.ledgerUrl)every(15000,()=>this.pollLedger());
   this.timers.push(setInterval(()=>{if(!this.listeners.size)return;const f=this.frame();for(const l of this.listeners){try{l(f);}catch{}}},this.o.intervalMs??250));
   return this;
  }
  stop():void{this.stopped=true;for(const t of this.timers)clearInterval(t);this.timers=[];this.child?.kill("SIGTERM");this.child=null;this.listeners.clear();}
- frame():CockpitFrame{return cockpitFrame({sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens});}
+ frame():CockpitFrame{return cockpitFrame({sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens,flightdeck:this.flightdeck,
+  modelCatalog:this.modelCatalog,modelInstances:[
+   ...[...this.strataInstances.values()].sort((a,b)=>a.id.localeCompare(b.id)),
+   ...this.ollamaInstances.map(row=>this.ollamaInstances.length===1?{...row,state:this.llm?.phase??"unknown",...modelRates(this.llm)}:row),
+   ...(this.inklingInstance?[this.inklingInstance]:[]),
+  ]});}
  subscribe(fn:(f:CockpitFrame)=>void):()=>void{this.listeners.add(fn);return ()=>{this.listeners.delete(fn);};}
  get subscribers():number{return this.listeners.size;}
  get recorder():FlightRecorder|null{return this.o.recorder??null;}
@@ -248,18 +287,61 @@ export class CockpitHub{
    if(!this.inklingModel||Date.now()-this.inklingModelAt>30000){
     try{const m:any=await fetchJson("http://127.0.0.1:11435/v1/models",900);const name=m?.models?.[0]?.name??m?.data?.[0]?.id;this.inklingModel=typeof name==="string"&&name?name:this.inklingModel;this.inklingModelAt=Date.now();}catch{}
    }
-   const slot=slots.find((item:any)=>item?.is_processing===true);
-   if(!slot){this.inkling={phase:"idle",tps:null,lastTps:null,prefillTps:null,progress:null};this.inklingSamples=[];return;}
+   const busy=slots.filter((item:any)=>item?.is_processing===true);
+   const slot=busy[0];
+   const limits=slots.map((item:any)=>item?.n_ctx).filter((value:any)=>Number.isInteger(value)&&value>0);
+   const context=limits.length===slots.length&&limits.every((value:number)=>value===limits[0])?limits[0]:null;
+   const updateInstance=()=>{
+    this.inklingInstance=this.inklingModel?{id:"inkling",engine:"inkling",model:this.inklingModel,
+     state:this.inkling?.phase??"unknown",active:busy.length,...modelRates(busy.length===1?this.inkling:null),
+     context,contextBasis:context===null?null:"slot"}:null;
+   };
+   if(!slot){this.inkling={phase:"idle",tps:null,lastTps:null,prefillTps:null,progress:null};this.inklingSamples=[];updateInstance();return;}
    const written=Number(slot.next_token?.[0]?.n_decoded),read=Number(slot.n_prompt_tokens_processed),task=Number(slot.id_task),now=Date.now();
    if(![written,read,task].every(Number.isFinite))throw new Error("Invalid Inkling counters");
    const flow=inklingFlow(this.inklingSamples,{task,read,written,at:now});this.inklingSamples=flow.samples;
    this.inkling={phase:written>0?"writing":"reading",tps:flow.tps,lastTps:null,prefillTps:flow.prefillTps,progress:null};
-  }catch{this.inkling=null;this.inklingSamples=[];this.inklingModel=null;}
+   updateInstance();
+  }catch{this.inkling=null;this.inklingInstance=null;this.inklingSamples=[];this.inklingModel=null;}
  }
- private async pollStrata(url:string):Promise<void>{
-  try{const body=await fetchJson(url,900,512*1024,{Accept:"application/json"});this.strata=parseStrataMetrics(body);this.strataModel=strataLoadedModel(body);}
-  catch{this.strata=null;this.strataModel=null;}
+ private async pollStrata(url:string,primary:boolean):Promise<void>{
+  try{
+   const body=await fetchJson(url,900,512*1024,{Accept:"application/json"});
+   const flow=parseStrataMetrics(body);
+   const instance=strataInstance("strata-"+new URL(url).port,body,flow);
+   if(instance)this.strataInstances.set(url,instance);
+   else this.strataInstances.delete(url);
+   if(primary){this.strata=flow;this.strataModel=strataLoadedModel(body);}
+  }catch{
+   this.strataInstances.delete(url);
+   if(primary){this.strata=null;this.strataModel=null;}
+  }
  }
- private async pollLedger():Promise<void>{try{this.tokens=parseLedger(await fetchJson(`${this.o.ledgerUrl}/api/tokens`,3000));}catch{this.tokens=null;}}
+ private async pollOllamaModels():Promise<void>{
+  try{
+   const body=await fetchJson("http://127.0.0.1:11434/api/ps",900);
+   if(!Array.isArray(body?.models))throw new Error("Invalid Ollama model list");
+   this.ollamaInstances=body.models.flatMap((m:any):ModelInstance[]=>{
+    if(typeof m?.name!=="string"||!m.name)return [];
+    return [{id:"ollama-"+m.name,engine:"ollama",model:m.name,state:"unknown",active:null,
+     inputRate:null,outputRate:null,context:typeof m.context_length==="number"?m.context_length:null,contextBasis:"server"}];
+   });
+  }catch{this.ollamaInstances=[];}
+ }
+ private async pollLedger():Promise<void>{
+  // Read-only GET /api/tokens (never the Ledger CLI: cli.js runs ledger.run() and would write).
+  // The fetched body stays the only source of the official total; a failure removes the number,
+  // it never substitutes one. Retrieval time and last ingestion are carried separately (see stand.ts).
+  try{const body=await fetchJson(`${this.o.ledgerUrl}/api/tokens`,3000);this.tokens=parseLedger(body);this.ledgerBody=body;this.ledgerError=null;}
+  catch(e){this.tokens=null;this.ledgerBody=null;this.ledgerError=e instanceof Error?e.message:"unknown";}
+  this.flightdeck=this.buildFlightdeck();
+ }
+ private buildFlightdeck():FlightdeckFrame|null{
+  if(!this.o.ledgerUrl||!this.o.flightdeckDataDir)return null;
+  const dir=this.o.flightdeckDataDir;
+  try{return flightdeckFrame({ledgerBody:this.ledgerBody,ledgerError:this.ledgerError,ledgerUrl:this.o.ledgerUrl,
+   readText:name=>{try{return fsSync.readFileSync(path.join(dir,name),"utf8");}catch{return null;}}});}
+  catch{return null;}
+ }
  private async pollStatus():Promise<void>{try{this.status=await fetchJson(`${this.o.upstream}/api/status`,2500,4*1024*1024);}catch{this.status=null;}}
 }
