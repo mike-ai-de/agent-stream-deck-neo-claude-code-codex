@@ -86,6 +86,18 @@ describe("cockpit client script",()=>{
   const modelCatalog=catalogFromInventory(inventory,{releases:[{storage_id:"gguf:test",alias:qwen4,context_profile:"qwen4-96k"}]},
    {profiles:[{id:"qwen4-96k",status:"unerprobt",recommended_context_per_request:98304,output_reserve:8000}]});
   sandbox.apply({...frame,modelInstances:instances,modelCatalog});run(8);
+  expect(document.getElementById("imageModel").hidden).toBe(true);
+  for (const [state,label,completed,lastMs] of [
+   ["ready","Bereit",1,19700],["busy","Generiert",0,null],["offline","Offline",null,null],
+  ] as const) {
+   sandbox.apply({...frame,modelInstances:instances,modelCatalog,
+    imageGeneration:{model:"ming-image-0.2-design",state,completed,lastMs}});
+   expect(document.getElementById("imageModel").hidden).toBe(false);
+   expect(document.getElementById("imageState").textContent).toBe(label);
+   expect(document.getElementById("imageStats").textContent).toBe(
+    state==="ready"?"1 Bild seit Start · 19,7 s":state==="busy"?"0 Bilder seit Start":""
+   );
+  }
   expect(document.getElementById("chipValue").textContent).toBe("66,0 °C");
   expect(document.getElementById("therm").textContent).toBe("FAIR");
   expect(document.getElementById("tAvg").textContent).toBe("60 / 70 °C");

@@ -69,3 +69,7 @@ Bei starkem Wachstum: auf Tail-Lesen umstellen (Nachlauf, eigene Nacharbeit).
 ## 6. Rückweg
 
 Die gesicherte Distribution zurückspielen und die Prüfsummen sowie die Ausführungsrechte des Sensors kontrollieren. Wurde die Plist geändert, auch sie wiederherstellen und den Agenten mit `bootout` und `bootstrap` neu laden. Bei unveränderter Plist genügt `kickstart -k`. Anschließend Cockpit-Revision, wirksame Umgebung, Sensorik und Seitenzugriff kontrollieren. Der Rückweg betrifft den Cockpit-Agenten. Aufgezeichnete Messwerte bleiben in der Recorder-Datenbank erhalten.
+
+### Bildgenerierung mit Ming
+
+Neo Mobile liest `http://127.0.0.1:18090/health` einmal pro Sekunde. Die URL lässt sich mit `OSCA_MING_HEALTH_URL` konfigurieren. Die Anzeige zeigt „Bereit“, „Generiert“ oder „Offline“ sowie erfolgreiche Bilder seit Dienststart und die Dauer der letzten erfolgreichen Inferenz. Der Zähler beginnt nach einem Ming-Neustart bei null. Ming hat keine Tokenrate und fügt dem Token Ledger und dem Token-Graphen keine Werte hinzu.

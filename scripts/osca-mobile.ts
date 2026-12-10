@@ -26,7 +26,8 @@ const modelCatalog={
 };
 // Flight-Deck-Anbindung: read-only data dir of the Token Ledger (its journals) for the local evidence side.
 const flightdeckDataDir=process.env.OSCA_LEDGER_DATA||"/Volumes/OSCA-DATA/Projects/OSCA/Token-Ledger/data";
-const cockpit=new CockpitHub({sensorsBin,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl,additionalStrataMetricsUrls,modelCatalog,flightdeckDataDir}).start();
+const mingHealthUrl=process.env.OSCA_MING_HEALTH_URL||"http://127.0.0.1:18090/health";
+const cockpit=new CockpitHub({mingHealthUrl,sensorsBin,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl,additionalStrataMetricsUrls,modelCatalog,flightdeckDataDir}).start();
 const server=createMobileServer({port,upstream,history,cockpit});
 server.listen(port,"127.0.0.1",()=>console.log(`OSCA Neo mobile: http://127.0.0.1:${port} (read-only, upstream ${upstream})`));
 const lanInterface=process.env.OSCA_COCKPIT_LAN_INTERFACE;

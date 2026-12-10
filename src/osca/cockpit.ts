@@ -19,6 +19,7 @@ export interface LlmState{phase:LlmPhase;tps:number|null;lastTps:number|null;pre
 export interface LoadedEngine{kind:"ollama"|"strata"|"inkling";model:string}
 export interface OrcaState{running:boolean;terminals:number;active:number;pi:number;piActive:number}
 export interface Alert{level:Exclude<Level,"ok">;text:string}
+export interface ImageGenerationStatus{model:string;state:"ready"|"busy"|"offline";completed:number|null;lastMs:number|null}
 export interface CockpitFrame{
  ok:true;t:number;
  live:{cpu:number|null;cores:number[];gpu:number|null;at:number|null};
@@ -32,6 +33,7 @@ export interface CockpitFrame{
  tokens:TokenTotals|null;
  flightdeck:FlightdeckFrame|null;
  modelInstances:ModelInstance[];
+ imageGeneration?:ImageGenerationStatus;
  modelCatalog:ModelCatalog;
  alerts:Alert[];
  sources:{sensors:boolean;neo:boolean;orca:boolean;llm:boolean;ledger:boolean};
@@ -220,10 +222,11 @@ export function alerts(f:CockpitFrame):Alert[]{
  return a.sort((x,y)=>(x.level==="warning"?0:1)-(y.level==="warning"?0:1));
 }
 
-export interface HubOptions{sensorsBin:string;upstream:string;orcaBin?:string|null;ollamaLog?:string;intervalMs?:number;recorder?:FlightRecorder|null;ledgerUrl?:string|null;strataMetricsUrl?:string;additionalStrataMetricsUrls?:string[];modelCatalog?:CatalogOptions;flightdeckDataDir?:string|null}
+export interface HubOptions{mingHealthUrl?:string;sensorsBin:string;upstream:string;orcaBin?:string|null;ollamaLog?:string;intervalMs?:number;recorder?:FlightRecorder|null;ledgerUrl?:string|null;strataMetricsUrl?:string;additionalStrataMetricsUrls?:string[];modelCatalog?:CatalogOptions;flightdeckDataDir?:string|null}
 export class CockpitHub{
  private sensors:SensorFrame|null=null;private llm:LlmState|null=null;private orca:OrcaState|null=null;private status:any=null;private tokens:TokenTotals|null=null;private ledgerBody:any=null;private ledgerError:string|null=null;private flightdeck:FlightdeckFrame|null=null;
  private strata:LlmState|null=null;
+ private imageGeneration:ImageGenerationStatus={model:"ming-image-0.2-design",state:"offline",completed:null,lastMs:null};
  private strataInstances=new Map<string,ModelInstance>();
  private ollamaInstances:ModelInstance[]=[];
  private inklingInstance:ModelInstance|null=null;
@@ -245,6 +248,8 @@ export class CockpitHub{
    if(url!==strataMetricsUrl)every(1000,()=>this.pollStrata(url,false));
   }
   every(2000,()=>this.pollOllamaModels());
+  const mingHealthUrl=this.o.mingHealthUrl;
+  if(mingHealthUrl)every(1000,()=>this.pollMing(mingHealthUrl));
   if(this.o.modelCatalog){
    const options=this.o.modelCatalog;
    every(60000,async()=>{try{this.modelCatalog=await readModelCatalog(options);}
@@ -255,12 +260,15 @@ export class CockpitHub{
   return this;
  }
  stop():void{this.stopped=true;for(const t of this.timers)clearInterval(t);this.timers=[];this.child?.kill("SIGTERM");this.child=null;this.listeners.clear();}
- frame():CockpitFrame{return cockpitFrame({sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens,flightdeck:this.flightdeck,
+ frame():CockpitFrame{const frame=cockpitFrame({sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens,flightdeck:this.flightdeck,
   modelCatalog:this.modelCatalog,modelInstances:[
    ...[...this.strataInstances.values()].sort((a,b)=>a.id.localeCompare(b.id)),
    ...this.ollamaInstances.map(row=>this.ollamaInstances.length===1?{...row,state:this.llm?.phase??"unknown",...modelRates(this.llm)}:row),
    ...(this.inklingInstance?[this.inklingInstance]:[]),
-  ]});}
+  ]});
+  if(this.o.mingHealthUrl)frame.imageGeneration=this.imageGeneration;
+  return frame;
+ }
  subscribe(fn:(f:CockpitFrame)=>void):()=>void{this.listeners.add(fn);return ()=>{this.listeners.delete(fn);};}
  get subscribers():number{return this.listeners.size;}
  get recorder():FlightRecorder|null{return this.o.recorder??null;}
@@ -316,6 +324,18 @@ export class CockpitHub{
    this.strataInstances.delete(url);
    if(primary){this.strata=null;this.strataModel=null;}
   }
+ }
+ private async pollMing(url:string):Promise<void>{
+  try{
+   const body=await fetchJson(url,800);
+   if(body?.status!=="ok"||typeof body.model!=="string"||!body.model)throw new Error("Invalid Ming health response");
+   const stats=body.image_stats;
+   const completed=stats?.completed;
+   const lastMs=stats?.last_ms;
+   this.imageGeneration={model:body.model,state:stats?.busy===true?"busy":"ready",
+    completed:Number.isSafeInteger(completed)&&completed>=0?completed:null,
+    lastMs:typeof lastMs==="number"&&Number.isFinite(lastMs)&&lastMs>=0?lastMs:null};
+  }catch{this.imageGeneration={model:this.imageGeneration.model,state:"offline",completed:null,lastMs:null};}
  }
  private async pollOllamaModels():Promise<void>{
   try{

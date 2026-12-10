@@ -131,7 +131,10 @@ nav .on{color:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 12px
 .model-stock summary:focus{outline:2px solid var(--info);outline-offset:-2px}
 #modelStockCount{color:var(--dim);font-weight:400}.model-entry{padding:7px 10px;border-top:1px solid var(--line);overflow-wrap:break-word;font-size:11px}
 .model-profile{margin:4px 0 0 8px;color:var(--dim);font-size:10px}
+.image-model{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:3px 8px;border:1px solid var(--line);border-radius:5px;font-size:10px;color:var(--dim)}
+.image-model[hidden]{display:none}.image-model b{color:var(--white)}.image-model .busy{color:var(--output)}.image-model .ready{color:var(--ok)}.image-model span+span{margin-left:7px}
 .model-history{margin-top:10px}.model-caption{letter-spacing:.08em}
+@media (max-width:600px){.g{height:121px}.model-history{margin-top:5px}.model-history .spark{height:33px}}
 @media (orientation:landscape) and (min-width:850px) and (min-height:540px){
  .deck,.primary{grid-gap:5px}
  .primary{grid-template-columns:minmax(0,46fr) minmax(0,54fr);grid-template-areas:"hardware models" "thermal models"}
@@ -141,12 +144,12 @@ nav .on{color:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 12px
  .thermal .spark{margin:4px 0}
  .model-panel{grid-area:models;display:flex;flex-direction:column}
  .model-stock summary{padding:7px 10px}
- .model-history{margin-top:auto;padding-top:10px}
+ .model-history{margin-top:auto;padding-top:5px}
  .model-history .spark{height:31px}
  #modelStockList{max-height:160px;overflow:auto;-webkit-overflow-scrolling:touch}
  .f{grid-template-columns:75px minmax(0,1fr) 38px 108px}
  .f .r{grid-column:auto;margin:0;text-align:right;white-space:nowrap}
- .eicas{display:flex;flex-wrap:wrap;min-height:0;padding-top:14px}
+ .eicas{display:flex;flex-wrap:wrap;min-height:0;padding-top:10px}
  .eicas div{margin-right:15px}
 }
 .sysg{padding-top:18px}
@@ -191,6 +194,7 @@ ${systemStyles}
   <details class="model-stock" id="modelStock"><summary>Modellbestand <span id="modelStockCount"></span></summary>
    <div id="modelStockList"><div class="hint">Warte auf CORE-Index …</div></div>
   </details>
+  <div class="image-model" id="imageModel" hidden><div><b>Ming-Image 0.2</b> · MLX</div><div><span id="imageState"></span><span class="mono" id="imageStats"></span></div></div>
   <div class="model-history"><div class="model-caption">TOKENS/S · SUMME DER INSTANZEN</div><canvas class="spark" id="sTps" aria-label="Verlauf der gemessenen Ein- und Ausgaberaten über alle Modellinstanzen"></canvas><div class="sub" id="lastRates" hidden><span id="tpsSub" hidden></span><b class="mono" id="pre" hidden></b></div><div class="sub peak"><span>PEAK OUT <b class="mono" id="pkOut">—</b></span><span>PEAK IN <b class="mono" id="pkIn">—</b></span></div><div class="sub"><span id="pkR">PEAK T/S · LAST MINUTE</span></div></div>
  </section>
  <section class="panel thermal" aria-labelledby="thermalTitle">
@@ -384,6 +388,16 @@ function renderModelStock(catalog,rows){
   });
  });
 }
+function renderImageGeneration(image){
+ $("imageModel").hidden=!image;
+ if(!image)return;
+ $("imageState").className=image.state;
+ $("imageState").textContent=image.state==="busy"?"Generiert":image.state==="ready"?"Bereit":"Offline";
+ var stats=[];
+ if(image.completed!=null)stats.push(image.completed+(image.completed===1?" Bild seit Start":" Bilder seit Start"));
+ if(image.lastMs!=null)stats.push((image.lastMs/1000).toFixed(1).replace(".",",")+" s");
+ $("imageStats").textContent=stats.join(" · ");
+}
 function apply(f){
  data=f;lastFrame=Date.now();var a=f.agents;
  setLamp("claude",a.claude.lamp,a.claude.working?a.claude.working+" WORKING":a.claude.open+" OPEN");
@@ -396,6 +410,7 @@ function apply(f){
  $("llmM").textContent=loaded.length?loaded.length+" GELADEN":"KEIN MODELL GELADEN";
  $("llmP").textContent=working.length?working.length+" AKTIV":"";
  renderLiveModels(rows,false);
+ renderImageGeneration(f.imageGeneration);
  renderModelStock(f.modelCatalog||{state:"unavailable",models:[]},rows);
  totalizer();
  cores=f.live.cores||[];$("coreN").textContent=cores.length?cores.length+" × "+(f.live.cpu!=null?Math.round(f.live.cpu)+"%":"—"):"—";
@@ -423,7 +438,7 @@ function frame(now){
   gauge($("gGpu"),{min:0,max:100,color:C.gpu,value:f&&f.live.gpu!=null||sweep>0?anim.gpu:null,text:f&&f.live.gpu!=null?anim.gpu.toFixed(0):"—",label:"GPU",unit:"%",labels:true});
   vu($("vu"),now,dt);spark($("sCpu"),series("cpu"),0,100,C.cpu,false);spark($("sGpu"),series("gpu"),0,100,C.gpu,false);spark2($("sTps"),series("tps"),series("tin"));spark($("sTemp"),series("temp"),30,110,C.chip,false);
  }
- var age=Date.now()-lastFrame,ln=$("link");if(data&&age>=10000&&modelLiveKey!=="stale"){renderLiveModels([],true);renderModelStock(data.modelCatalog||{state:"unavailable",models:[]},[]);}ln.className="link "+(age<2500?"ok":age<10000?"stale":"lost");$("linkT").textContent=age<2500?"DATA LINK":age<10000?"STALE":"NO LINK";
+ var age=Date.now()-lastFrame,ln=$("link");if(data&&age>=10000&&modelLiveKey!=="stale"){renderLiveModels([],true);renderImageGeneration(null);renderModelStock(data.modelCatalog||{state:"unavailable",models:[]},[]);}ln.className="link "+(age<2500?"ok":age<10000?"stale":"lost");$("linkT").textContent=age<2500?"DATA LINK":age<10000?"STALE":"NO LINK";
  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
