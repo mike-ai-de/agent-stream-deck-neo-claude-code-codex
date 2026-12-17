@@ -4,8 +4,8 @@ import net from "node:net";
 import type { ChildProcess } from "node:child_process";
 const children=new Set<ChildProcess>();
 export function shutdownProbes():void{for(const child of children){try{child.kill("SIGTERM");}catch{}}}
-export async function command(file: string, args: readonly string[], timeout = 3500, maxBuffer = 512 * 1024): Promise<string> {
-  return new Promise((resolve,reject)=>{const child=execFile(file,[...args],{timeout,maxBuffer,encoding:"utf8",env:{...process.env,LC_ALL:"C"}},(err,out)=>err?reject(new Error(err.killed?"TIMEOUT":"COMMAND UNAVAILABLE")):resolve(out));children.add(child);child.once("close",()=>children.delete(child));});
+export async function command(file: string, args: readonly string[], timeout = 3500, maxBuffer = 512 * 1024, input?:string): Promise<string> {
+  return new Promise((resolve,reject)=>{const child=execFile(file,[...args],{timeout,maxBuffer,encoding:"utf8",env:{...process.env,LC_ALL:"C"}},(err,out)=>err?reject(new Error(err.killed?"TIMEOUT":"COMMAND UNAVAILABLE")):resolve(out));children.add(child);child.once("close",()=>children.delete(child));if(input!==undefined){child.stdin?.on("error",()=>{});child.stdin?.end(input);}});
 }
 export async function jsonFile(file: string, max = 512*1024): Promise<any> {
   const stat=await fs.stat(file);if(stat.size>max)throw new Error("FILE TOO LARGE");return JSON.parse(await fs.readFile(file,"utf8"));

@@ -1,3 +1,4 @@
+import type { StrataReading } from "./operations.js";
 import {spawn,type ChildProcess} from "node:child_process";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
@@ -228,6 +229,8 @@ export class CockpitHub{
  private strata:LlmState|null=null;
  private imageGeneration:ImageGenerationStatus={model:"ming-image-0.2-design",state:"offline",completed:null,lastMs:null};
  private strataInstances=new Map<string,ModelInstance>();
+ private strataReadings=new Map<number,StrataReading>();
+ operationsStrata():StrataReading[]{return [...this.strataReadings.values()];}
  private ollamaInstances:ModelInstance[]=[];
  private inklingInstance:ModelInstance|null=null;
  private modelCatalog:ModelCatalog={state:"loading",models:[]};
@@ -316,11 +319,17 @@ export class CockpitHub{
   try{
    const body=await fetchJson(url,900,512*1024,{Accept:"application/json"});
    const flow=parseStrataMetrics(body);
-   const instance=strataInstance("strata-"+new URL(url).port,body,flow);
+   const port=Number(new URL(url).port);
+   const instance=strataInstance("strata-"+port,body,flow);
+   const loaded=strataLoadedModel(body);
+   const safeModel=loaded&&/^[a-zA-Z0-9][a-zA-Z0-9_.:+-]{0,95}$/.test(loaded)?loaded:null;
+   this.strataReadings.set(port,{port,at:Date.now(),result:!instance?"invalid":loaded?"available":instance.state==="unloaded"?"unloaded":"invalid",model:safeModel});
    if(instance)this.strataInstances.set(url,instance);
    else this.strataInstances.delete(url);
    if(primary){this.strata=flow;this.strataModel=strataLoadedModel(body);}
-  }catch{
+  }catch(error){
+   const port=Number(new URL(url).port);
+   this.strataReadings.set(port,{port,at:Date.now(),result:error instanceof SyntaxError?"invalid":"unreachable",model:null});
    this.strataInstances.delete(url);
    if(primary){this.strata=null;this.strataModel=null;}
   }

@@ -1,3 +1,4 @@
+import {operationsMarkup,operationsStyles,operationsClient} from "./operations-panel.js";
 // OSCA flight deck: animated cockpit page for the iPhone (home screen web app).
 // Main view (PFD): annunciator lamps, CPU/GPU engine gauges, per-core VU meter, LLM token rate,
 // temperature, quota "fuel" and an EICAS-style message line. Second view (SYS): all Neo values compactly.
@@ -173,6 +174,7 @@ nav .on{color:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 12px
 @keyframes alert-chip{50%{color:var(--error);background:var(--bg)}}
 nav :focus-visible,.rng button:focus-visible,.trng button:focus-visible,.wlink:focus-visible{outline-color:var(--accent)}
 ${systemStyles}
+${operationsStyles}
 </style></head><body>
 <div class="deck">
  <header class="span"><div class="brand"><div class="bt">OSCA <b>FLIGHT DECK</b></div><div class="bs">OPERATING SYSTEM · CORE · AGENT</div></div><div class="hdr"><div class="link lost" id="link"><i></i><span id="linkT">NO LINK</span></div><div class="clock mono" id="clock">--:--:--</div></div></header>
@@ -215,7 +217,7 @@ ${systemStyles}
   <div class="odo"><span class="k out">OUT</span><div class="digits" id="oOut"></div></div><div class="odx mono" id="oReq">— REQUESTS</div></div></section>
  <section class="panel span" id="eicasP"><div class="ttl">EICAS</div><div class="status"><span class="chip" id="cTemp">TEMP</span><span class="chip" id="cSwap">SWAP</span></div><div class="eicas mono" id="eicas"><div class="normal">ALL SYSTEMS NORMAL</div></div></section>
  </div>
- <div id="sys" class="span"><section class="panel"><div class="ttl" id="sysT">SYSTEM STATUS</div><div class="sysg" id="sysG"><div class="hint">LOADING…</div></div><a class="wlink" href="/widget">WIDGET FÜR SPERRBILDSCHIRM EINRICHTEN ›</a></section></div>
+ <div id="sys" class="span">${operationsMarkup}<section class="panel"><div class="ttl" id="sysT">SYSTEM STATUS</div><div class="sysg" id="sysG"><div class="hint">LOADING…</div></div><a class="wlink" href="/widget">WIDGET FÜR SPERRBILDSCHIRM EINRICHTEN ›</a></section></div>
  <nav class="span"><button class="on" id="bPfd">PFD</button><button id="bSys">SYS</button><a href="/">NEO</a></nav>
 </div>
 <script nonce="${nonce}">
@@ -456,7 +458,7 @@ function checkPageRevision(){
 }
 if(pageRevision)setInterval(checkPageRevision,60000);
 window.addEventListener("pageshow",function(e){if(e.persisted)scheduleRange();});
-document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible"){boot=performance.now();if(!es||es.readyState===2){if(es)es.close();connect();}lock();scheduleRange();}else{clearInterval(recTimer);rangeRequest++;}});
+document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible"){boot=performance.now();if(!es||es.readyState===2){if(es)es.close();connect();}lock();scheduleRange();refreshOperations();}else{clearInterval(recTimer);rangeRequest++;}});
 var wl=null;function lock(){if(!("wakeLock" in navigator))return;navigator.wakeLock.request("screen").then(function(l){wl=l;}).catch(function(){});}
 lock();document.addEventListener("click",function(){if(!wl||wl.released)lock();});
 function sysView(){fetch("/api/mobile",{cache:"no-store"}).then(function(r){return r.json();}).then(function(m){var g=$("sysG");g.textContent="";
@@ -481,14 +483,16 @@ if(!m.ok){var hoff=document.createElement("div");hoff.className="hint";hoff.styl
    var txt=t.quota?t.quota.windows.map(function(w){return w.label+" "+(w.remaining==null?"—":Math.round(w.remaining)+"%");}).join(" · "):t.lines.join(" · ");v.textContent=txt;var s=document.createElement("small");s.textContent=t.footer;v.appendChild(s);r.appendChild(k);r.appendChild(v);g.appendChild(r);});});
  $("sysT").textContent="SYSTEM STATUS · v"+m.version;wall();}).catch(function(){});}
 var sysTimer=null;
+${operationsClient}
 Array.prototype.forEach.call(document.querySelectorAll("#trng button"),function(b){b.onclick=function(){tokRange=b.getAttribute("data-t");Array.prototype.forEach.call(document.querySelectorAll("#trng button"),function(o){o.className=o===b?"on":"";});totalizer();};});
 Array.prototype.forEach.call(document.querySelectorAll("#rng button"),function(b){b.onclick=function(){range=b.getAttribute("data-r");Array.prototype.forEach.call(document.querySelectorAll("#rng button"),function(o){o.className=o===b?"on":"";});recorded=emptySeries();recPeak={out:null,in:null};updatePeaks();scheduleRange();};});
-$("bSys").onclick=function(){$("pfd").hidden=true;$("pfd").style.display="none";$("sys").style.display="block";$("bSys").className="on";$("bPfd").className="";sysView();sysTimer=setInterval(sysView,5000);wall();};
-$("bPfd").onclick=function(){$("pfd").hidden=false;$("pfd").style.display="";$("sys").style.display="none";$("bPfd").className="on";$("bSys").className="";clearInterval(sysTimer);boot=performance.now();wall();};
+$("bSys").onclick=function(){$("pfd").hidden=true;$("pfd").style.display="none";$("sys").style.display="block";$("bSys").className="on";$("bPfd").className="";sysView();clearInterval(sysTimer);sysTimer=setInterval(sysView,5000);watchOperations();wall();};
+$("bPfd").onclick=function(){$("pfd").hidden=false;$("pfd").style.display="";$("sys").style.display="none";$("bPfd").className="on";$("bSys").className="";clearInterval(sysTimer);pauseOperations();boot=performance.now();wall();};
 // Big-screen mode (e.g. Mac Studio display): scale the whole deck to fill the window, re-rendering canvases at full resolution.
-function wall(){var dk=document.querySelector(".deck"),on=window.innerWidth>=1300&&window.innerWidth>window.innerHeight;document.documentElement.classList.toggle("wall",on);dk.style.zoom="";ZOOM=1;if(!on)return;
+function wall(){var dk=document.querySelector(".deck"),on=!$("pfd").hidden&&window.innerWidth>=1300&&window.innerWidth>window.innerHeight;document.documentElement.classList.toggle("wall",on);dk.style.zoom="";ZOOM=1;if(!on)return;
  var h=dk.offsetHeight||1;ZOOM=Math.max(0.5,Math.min(window.innerWidth*0.98/1100,window.innerHeight*0.97/h));dk.style.zoom=String(ZOOM);}
 var wallT=null;window.addEventListener("resize",function(){clearTimeout(wallT);wallT=setTimeout(wall,120);});
 $("modelStock").addEventListener("toggle",wall);
+if(window.location&&window.location.hash==="#betrieb")$("bSys").click();
 wall();setTimeout(wall,600);
 </script></body></html>`;}

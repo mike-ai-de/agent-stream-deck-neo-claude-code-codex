@@ -1,3 +1,4 @@
+import {localOperations} from "../src/osca/operations.js";
 import {createMobileServer} from "../src/osca/mobile.js";
 import {History} from "../src/osca/history.js";
 import {fetchJson} from "../src/osca/io.js";
@@ -28,11 +29,13 @@ const modelCatalog={
 const flightdeckDataDir=process.env.OSCA_LEDGER_DATA||"/Volumes/OSCA-DATA/Projects/OSCA/Token-Ledger/data";
 const mingHealthUrl=process.env.OSCA_MING_HEALTH_URL||"http://127.0.0.1:18090/health";
 const cockpit=new CockpitHub({mingHealthUrl,sensorsBin,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl,additionalStrataMetricsUrls,modelCatalog,flightdeckDataDir}).start();
-const server=createMobileServer({port,upstream,history,cockpit});
+const strataPorts=[...new Set([strataMetricsUrl,...additionalStrataMetricsUrls].map(url=>Number(new URL(url).port)))];
+const operations=localOperations(()=>cockpit.operationsStrata(),strataPorts);
+const server=createMobileServer({port,upstream,history,cockpit,operations});
 server.listen(port,"127.0.0.1",()=>console.log(`OSCA Neo mobile: http://127.0.0.1:${port} (read-only, upstream ${upstream})`));
 const lanInterface=process.env.OSCA_COCKPIT_LAN_INTERFACE;
 const lanHost=lanInterface&&networkInterfaces()[lanInterface]?.find(({family,address})=>family==="IPv4"&&/^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(address))?.address;
-const lanServer=lanHost?createMobileServer({port,upstream,cockpit,cockpitLanHost:lanHost}):undefined;
+const lanServer=lanHost?createMobileServer({port,upstream,cockpit,cockpitLanHost:lanHost,operations}):undefined;
 if(lanInterface&&!lanServer)console.warn(`Cockpit-WLAN: keine private IPv4-Adresse auf ${lanInterface}`);
 if(lanServer){
  lanServer.on("error",error=>console.error("Cockpit-WLAN:",error.message));

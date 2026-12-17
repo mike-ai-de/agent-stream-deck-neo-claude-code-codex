@@ -1,3 +1,4 @@
+import type { OperationsMonitor } from "./operations.js";
 import http from "node:http";import {createHash,randomBytes} from "node:crypto";import sharp from "sharp";
 import {PAGES,PAGE_NAMES,counts,type Snapshot,type Quality} from "./model.js";import {tile} from "./view.js";import {quotaStale} from "./quota.js";import {fetchJson} from "./io.js";
 import {History,modules} from "./history.js";
@@ -130,8 +131,8 @@ addEventListener("resize",()=>{show(current,false);fit();});document.addEventLis
 tabs();loop();
 </script></body></html>`;}
 
-export interface MobileOptions {port:number;upstream:string;cacheMs?:number;history?:History;cockpit?:CockpitHub;maxStreams?:number;cockpitLanHost?:string}
-const cockpitLanPaths=new Set(["/cockpit","/api/cockpit","/api/cockpit/history","/api/cockpit/stream","/api/cockpit/revision","/api/mobile","/manifest.webmanifest","/cockpit-icon.png","/favicon.ico"]);
+export interface MobileOptions {port:number;upstream:string;cacheMs?:number;history?:History;cockpit?:CockpitHub;maxStreams?:number;cockpitLanHost?:string;operations?:Pick<OperationsMonitor,"frame">}
+const cockpitLanPaths=new Set(["/cockpit","/api/cockpit","/api/cockpit/history","/api/cockpit/stream","/api/cockpit/revision","/api/cockpit/operations","/api/mobile","/manifest.webmanifest","/cockpit-icon.png","/favicon.ico"]);
 
 export function createMobileServer(o:MobileOptions,fetchStatus:()=>Promise<any>=()=>fetchJson(`${o.upstream}/api/status`,3000,4*1024*1024)):http.Server{
  let cached:{at:number;body:string;code:number}|null=null;let icon:Buffer|null=null;let cockpitIcon:Buffer|null=null;const ttl=o.cacheMs??2000;const deleteToken=randomBytes(32).toString("hex");
@@ -151,6 +152,10 @@ export function createMobileServer(o:MobileOptions,fetchStatus:()=>Promise<any>=
     if(match[2]){res.writeHead(404);res.end();return;}const h=Number(url.searchParams.get('hours')||24);if(![1,24,168,720].includes(h)){res.writeHead(400);res.end();return;}res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(req.method==='HEAD'?undefined:JSON.stringify({ok:true,rows:o.history.list(module,Date.now()-h*3600000)}));return;
    }
    if(req.method==='DELETE'){res.writeHead(404);res.end();return;}
+   if(path==="/api/cockpit/operations"&&o.cockpit&&o.operations){
+    const body=req.method==="HEAD"?undefined:JSON.stringify(o.operations.frame());
+    res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(body);return;
+   }
    if(path==="/api/cockpit"&&o.cockpit){res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(req.method==="HEAD"?undefined:JSON.stringify(o.cockpit.frame()));return;}
    if(path==="/api/cockpit/history"&&o.cockpit?.recorder){const range=url.searchParams.get("range")||"";if(!RANGES[range]){res.writeHead(400);res.end();return;}res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(req.method==="HEAD"?undefined:JSON.stringify({ok:true,...o.cockpit.recorder.series(range)}));return;}
    if((path==="/widget"||path==="/widget.js")&&o.cockpit){const host=String(req.headers.host);const base=(/\.ts\.net(:\d+)?$/i.test(host)?"https://":"http://")+host;const script=widgetScript(base);
