@@ -94,9 +94,9 @@ export async function dataVolume(h=host):Promise<DataReading> {
     throw new Error("invalid volume response");
   const observed=d.VolumeUUID.toUpperCase();
   const details:Row["details"]=[["Mount",mount]];
-  if(/^[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}$/.test(observed))details.push(["UUID",observed]);
   if(observed!==uuid||source!=="/dev/"+d.DeviceIdentifier||d.MountPoint!==mount||d.FilesystemType!=="apfs")
     return {...row("critical","UUID, Gerät oder Mount weichen ab",details),identity:false};
+  details.push(["Volume-Identität","Bestätigt"]);
   if(typeof d.WritableVolume!=="boolean"||typeof d.Locked!=="boolean"||typeof d.FileVault!=="boolean")
     return {...row("unknown","Schreibbarkeit oder Verschlüsselung nicht bestätigt",details),identity:null};
   details.push(["Schreibbar",d.WritableVolume?"Ja":"Nein"],["Verschlüsselung",d.Locked?"Gesperrt":d.FileVault?"Entsperrt":"Nicht aktiv"]);
@@ -127,7 +127,7 @@ export async function desktop(h=host):Promise<DockerReading> {
     const d=obj(await h.json(settings));
     if(typeof d.DataFolder==="string"){
       persistence=path.join(d.DataFolder,"Docker.raw")===disk?null:false;
-      details.push(["Diskpfad",persistence===false?"Weicht vom freigegebenen DATA-Pfad ab":disk]);
+      details.push(["Diskpfad",persistence===false?"Weicht vom freigegebenen DATA-Pfad ab":"Freigegebener DATA-Pfad konfiguriert"]);
     }
   }catch{/* No access to settings means no confirmed path. */}
   if(details.length&&persistence!==false){
@@ -158,11 +158,11 @@ export async function desktop(h=host):Promise<DockerReading> {
       else if(state!=="running"||health==="unhealthy"){
         description=state==="missing"?"Fehlt":health==="unhealthy"?"Healthcheck fehlgeschlagen":"Läuft nicht";
         critical=true;
-      }else if(health==="healthy"){description="Healthcheck OK";healthy++;}
+      }else if(service==="edge_runtime"){description="Läuft entgegen Soll";warning=true;}
+      else if(health==="healthy"){description="Healthcheck OK";if(service!=="rest")healthy++;}
       else if(service==="rest"&&!health)description="Läuft · ohne Healthcheck";
       else if(health==="health: starting"){description="Healthcheck läuft an";warning=true;}
-      else{description=service==="edge_runtime"?"Läuft entgegen Soll":"Healthcheck nicht bestätigt";warning=true;}
-      if(service==="edge_runtime"&&state==="running"){description="Läuft entgegen Soll";warning=true;}
+      else{description="Healthcheck nicht bestätigt";warning=true;}
       details.push([service,description]);
     }
     return {...row(critical?"critical":warning||persistence!==true?"warning":"healthy",
@@ -334,7 +334,12 @@ export function localOperations(strata:()=>readonly StrataReading[],ports:readon
     catch(error){if((error as NodeJS.ErrnoException).code==="ENOENT")return baseline;throw error;}
   };
   return new OperationsMonitor({data:dataVolume,docker:desktop,hermes:(now)=>hermes(host,now),strata,
-    backup:async(now)=>backupReading(await evidence("backup",initialBackup),now),
+    backup:async(now)=>{
+      const proof=await evidence("backup",initialBackup);
+      const reading=backupReading(proof,now);
+      if(proof===initialBackup)reading.details.push(["Quelle","Historischer NAS-Nachweis · Live-Zielstatus unbekannt"]);
+      return reading;
+    },
     restore:async(now)=>restoreReading(await evidence("restore",initialRestore),now),
     start:async(now)=>{const proof=await evidence("start",null);return proof===null?unknown():startReceipt(proof,now);}},ports);
 }

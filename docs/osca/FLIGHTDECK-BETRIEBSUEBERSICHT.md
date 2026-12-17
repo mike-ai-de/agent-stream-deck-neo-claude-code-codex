@@ -1,6 +1,6 @@
 # Betriebsübersicht im Flight Deck
 
-SYS enthält oberhalb der vorhandenen Anzeigen einen Satz aufklappbarer Karten. Der Direktlink ist `/cockpit#betrieb`. Der bestehende Mobile-Server liefert einen separaten GET/HEAD-Endpunkt `/api/cockpit/operations`. Langsame Host-Abfragen und API-Fehler verändern weder den SSE-Rahmen noch Usage, Ledger, Modellbestand, Recorder, Widget oder Neo-HID. Die Schnittstelle erbt die bestehenden Bindings und Host-Prüfungen des Flight Decks. Sie liefert technische Sollpfade und die gemessene Volume-UUID. Vor Freigabe den berechtigten Benutzerkreis und das bereits aktivierte private LAN-Binding prüfen.
+SYS enthält oberhalb der vorhandenen Anzeigen einen Satz aufklappbarer Karten. Der Direktlink ist `/cockpit#betrieb`. Der bestehende Mobile-Server liefert einen separaten GET/HEAD-Endpunkt `/api/cockpit/operations`. Langsame Host-Abfragen und API-Fehler verändern weder den SSE-Rahmen noch Usage, Ledger, Modellbestand, Recorder, Widget oder Neo-HID. Die Schnittstelle erbt die bestehenden Bindings und Host-Prüfungen des Flight Decks. Sie liefert den Abgleich von Volume-Identität und Docker-Disk mit den Sollwerten. Die Volume-UUID und der Docker-Diskpfad bleiben serverseitig. Vor Freigabe den berechtigten Benutzerkreis und das bereits aktivierte private LAN-Binding prüfen.
 
 ## Quellen und Grenzen
 
