@@ -60,6 +60,14 @@ describe("Betriebsquellen",()=>{
     expect(reading.status).toBe("stale");
     expect(JSON.stringify(reading)).not.toMatch(/private-profile|secret/);
   });
+  it("reads the live Hermes parked profile map without exposing its reasons",()=>{
+    const reading=gatewayReading({updated_at:iso(),gateway_state:"running",pid:123,
+      served_profiles:["default","atlas","claude","gemini","nexus"],parked_profiles:{prism:"private reason"},
+      session_store:{status:"ok"}},at);
+    expect(reading.status).toBe("warning");
+    expect(reading.details).toContainEqual(["Pausierte Soll-Profile","prism"]);
+    expect(JSON.stringify(reading)).not.toContain("private reason");
+  });
   it("distinguishes Strata reachability, availability and stale data",()=>{
     expect(strataReading([{port:18080,at,result:"unloaded",model:null}],[18080],at).status).toBe("warning");
     expect(strataReading([{port:18080,at,result:"unreachable",model:null}],[18080],at).status).toBe("critical");

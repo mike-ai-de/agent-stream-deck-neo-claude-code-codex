@@ -121,22 +121,23 @@ export async function dataVolume(h=host):Promise<DataReading> {
 
 export async function desktop(h=host):Promise<DockerReading> {
   const settings=path.join(h.home,"Library/Group Containers/group.com.docker/settings-store.json");
-  let persistence:boolean|null=null;
-  const details:Row["details"]=[];
+  let configured:boolean|null=null;
   try{
     const d=obj(await h.json(settings));
-    if(typeof d.DataFolder==="string"){
-      persistence=path.join(d.DataFolder,"Docker.raw")===disk?null:false;
-      details.push(["Diskpfad",persistence===false?"Weicht vom freigegebenen DATA-Pfad ab":"Freigegebener DATA-Pfad konfiguriert"]);
-    }
-  }catch{/* No access to settings means no confirmed path. */}
-  if(details.length&&persistence!==false){
+    if(typeof d.DataFolder==="string")configured=path.join(d.DataFolder,"Docker.raw")===disk;
+  }catch{/* The job may lack access to the settings file. */}
+  let diskOpen=false;
+  if(configured!==false){
     try{
       const names=await h.command("/usr/sbin/lsof",["-nP","-Fc",disk],1700,8192);
-      if(names.split("\n").some(s=>/^c(?:com\.apple\.Virtualization\.|com\.docker\.virtualization)/.test(s)))persistence=true;
+      diskOpen=names.split("\n").some(s=>/^c(?:com\.apple\.Virtualization\.|com\.docker\.virtualization)/.test(s));
     }catch{/* No positive open-file evidence. */}
   }
-  details.push(["Aktive Disk",persistence===true?"Virtualisierung hält die DATA-Disk offen":persistence===false?"Pfadkonflikt":"Nicht bestätigt"]);
+  const persistence=configured===false?false:configured===true&&diskOpen?true:null;
+  const details:Row["details"]=[
+    ["Diskpfad",configured===true?"Freigegebener DATA-Pfad konfiguriert":configured===false?"Weicht vom freigegebenen DATA-Pfad ab":"Konfiguration nicht bestätigt"],
+    ["Aktive Disk",diskOpen?"Virtualisierung hält die DATA-Disk offen":configured===false?"Pfadkonflikt":"Nicht bestätigt"],
+  ];
   try{
     const socket="unix://"+path.join(h.home,".docker/run/docker.sock");
     const output=await h.command(path.join(h.home,".docker/bin/docker"),["--host",socket,"ps","-a","--format","{{.Names}}|{{.State}}|{{.Status}}"],2400,48*1024);
@@ -175,10 +176,12 @@ export async function desktop(h=host):Promise<DockerReading> {
 export function gatewayReading(raw:unknown,now:number):Reading {
   const g=obj(raw);
   const at=stamp(g.updated_at,now);
-  if(typeof g.gateway_state!=="string"||!Array.isArray(g.served_profiles)||!Array.isArray(g.parked_profiles)||!Number.isSafeInteger(g.pid)||Number(g.pid)<=0)
+  if(typeof g.gateway_state!=="string"||!Array.isArray(g.served_profiles)||!Number.isSafeInteger(g.pid)||Number(g.pid)<=0)
     throw new Error("invalid gateway snapshot");
-  const served=profiles.filter(name=>(g.served_profiles as unknown[]).includes(name));
-  const parked=profiles.filter(name=>(g.parked_profiles as unknown[]).includes(name));
+  const servedProfiles=g.served_profiles;
+  const parkedProfiles=Array.isArray(g.parked_profiles)?g.parked_profiles:Object.keys(obj(g.parked_profiles));
+  const served=profiles.filter(name=>servedProfiles.includes(name));
+  const parked=profiles.filter(name=>parkedProfiles.includes(name));
   const details:Row["details"]=[["Profile",served.join(", ")||"Keine Soll-Profile gemeldet"],["Pausierte Soll-Profile",parked.join(", ")||"Keine"]];
   if(now-at>2*minute)return {...row("stale","Gateway-Zustandsdatei ist veraltet",details),at};
   const sessions=obj(g.session_store).status;
