@@ -41,6 +41,24 @@ export async function codexQuotaRpc(executable:string):Promise<any>{
     send({id:1,method:"initialize",params:{clientInfo:{name:"osca_neo_status",title:"OSCA Neo Status",version:"1.0.0"},capabilities:{}}});
   });
 }
+// Antigravity quota readout via the official CLI: `agy usage --json` (Antigravity CLI >= 1.5.22,
+// documented script interface). Read-only status check against the already signed-in CLI session:
+// no credential files are read, no protected endpoints are called and no models are invoked.
+// stderr is kept only as a sanitized failure reason (first line, paths stripped, length-capped).
+export function agySanitize(text:string):string{
+ const line=String(text).split(/\r?\n/).map(s=>s.trim()).filter(Boolean)[0]||"";
+ return line.replace(/\/\S+/g,"[PFAD]").replace(/\s+/g," ").trim().slice(0,160).toUpperCase();
+}
+export async function agyUsageRpc(executable:string):Promise<{out:string;err:string}>{
+ return new Promise((resolve,reject)=>{const child=spawn(executable,["usage","--json"],{stdio:["ignore","pipe","pipe"]});children.add(child);child.once("close",()=>children.delete(child));let out="",err="",bytes=0,done=false;
+  const timer=setTimeout(()=>finish(new Error("AGY USAGE TIMEOUT")),12000);
+  function finish(e?:Error,data?:{out:string;err:string}){if(done)return;done=true;clearTimeout(timer);child.kill("SIGTERM");setTimeout(()=>{if(child.exitCode===null&&child.signalCode===null)child.kill("SIGKILL");},1000).unref();e?reject(e):resolve(data!);}
+  child.on("error",()=>finish(new Error("AGY CLI UNAVAILABLE")));
+  child.stdout?.on("data",b=>{bytes+=b.length;if(bytes>256*1024)return finish(new Error("AGY RESPONSE TOO LARGE"));out+=b.toString();});
+  child.stderr?.on("data",b=>{if(err.length<4096)err+=b.toString();});
+  child.on("exit",code=>{if(done)return;if(code!==0)return finish(new Error(agySanitize(err)||`AGY USAGE EXIT ${code}`));finish(undefined,{out,err});});
+ });
+}
 export class Poll<T>{
   private at=0;private pending:Promise<void>|null=null; value:T;
   constructor(private interval:number,private fn:()=>Promise<T>,initial:T,private failure:(previous:T,error?:unknown)=>T){this.value=initial;}

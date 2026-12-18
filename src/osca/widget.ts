@@ -3,6 +3,9 @@
 // Supports Lock Screen (accessoryCircular, accessoryRectangular, accessoryInline) and Home Screen (small, medium, large).
 // Widget parameter for the circular size: "temp" (default), "gpu", "cpu" or "tps".
 // The script below avoids backticks because it lives inside a template string.
+// Home Screen quota rows: CL/CX are the direct Claude Code and Codex quota, AG/AC the Antigravity
+// plan quota (Gemini Models / Claude and GPT models). AG/AC stay separate and show "—" while the
+// Antigravity CLI readout is unavailable ("unbekannt"); no live value is ever invented.
 
 import colors from "./system-color-map.json" with { type: "json" };
 
@@ -22,6 +25,8 @@ const widgetColors = {
   hermes: palette[agents.hermes as keyof typeof palette],
   orca: palette[agents[flightDeck.agents.orca as keyof typeof agents] as keyof typeof palette],
   gpu: palette[components.gpu as keyof typeof palette],
+  agyGemini: palette.cyan,
+  agyClaudeGpt: palette.green,
 };
 const modelColors = Object.values(models).flatMap(({ color, aliases }) =>
   aliases.map(alias => [alias.toLowerCase(), palette[color as keyof typeof palette]]));
@@ -141,7 +146,10 @@ function build(d) {
     w.addSpacer(4);
   }
   const limits = d.quota;
-  [["CL", limits.claude, C.claude], ["CX", limits.codex, C.codex]].forEach(function (provider) {
+  const providers = [["CL", limits.claude, C.claude], ["CX", limits.codex, C.codex]];
+  if (limits.agyGemini) providers.push(["AG", limits.agyGemini, C.agyGemini]);
+  if (limits.agyClaudeGpt) providers.push(["AC", limits.agyClaudeGpt, C.agyClaudeGpt]);
+  providers.forEach(function (provider) {
     const row = w.addStack(); row.spacing = fam === "small" ? 4 : 7;
     const size = fam === "small" ? 8 : 10;
     text(row, provider[0], size, provider[2], "heavy");

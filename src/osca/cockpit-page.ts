@@ -96,14 +96,14 @@ canvas{display:block;width:100%}
 .sub{display:flex;justify-content:space-between;font-size:10px;color:var(--dim);letter-spacing:.1em;margin-top:2px}
 .sub b{color:var(--white);font-weight:600}
 .fuel{display:grid;gap:7px;padding-top:16px}
-.f{display:grid;grid-template-columns:78px 1fr 46px;align-items:center;gap:8px;font-size:11px}
+.f{display:grid;grid-template-columns:148px 1fr 46px;align-items:center;gap:8px;font-size:11px}
 .f .k{letter-spacing:.1em;color:var(--dim);font-weight:700}
 .f .bar{height:12px;border-radius:2px;background:var(--surface);border:1px solid var(--line);position:relative;overflow:hidden}
 .f .bar i{position:absolute;top:0;bottom:0;left:0;background:var(--fuel,var(--accent));box-shadow:0 0 8px color-mix(in srgb,var(--fuel,var(--accent)) 60%,transparent);transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
 .f .bar u{position:absolute;top:0;bottom:0;width:1px;background:var(--dim)}
 .f.caution .bar i{--fuel:var(--warn)}
 .f.warning .bar i{--fuel:var(--error)}
-#f-c5,#f-c7{--fuel:${agents.claude}}#f-x5,#f-x7{--fuel:${agents.codex}}
+#f-c5,#f-c7{--fuel:${agents.claude}}#f-x5,#f-x7{--fuel:${agents.codex}}#f-ag5,#f-ag7{--fuel:${color("cyan")}}#f-ac5,#f-ac7{--fuel:${color("green")}}
 .f .v{text-align:right;color:var(--white)}.f .r{grid-column:2/4;margin-top:-5px;font-size:9px;color:var(--dim);letter-spacing:.06em}
 .eicas{min-height:52px;padding-top:18px;font-size:12px;font-weight:700;letter-spacing:.08em}
 .eicas div{padding:2px 0}.eicas .caution{color:var(--warn)}.eicas .warning{color:var(--error);animation:alert-text .8s steps(2) infinite}
@@ -148,7 +148,7 @@ nav .on{color:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 12px
  .model-history{margin-top:auto;padding-top:5px}
  .model-history .spark{height:31px}
  #modelStockList{max-height:160px;overflow:auto;-webkit-overflow-scrolling:touch}
- .f{grid-template-columns:75px minmax(0,1fr) 38px 108px}
+ .f{grid-template-columns:140px minmax(0,1fr) 38px 108px}
  .f .r{grid-column:auto;margin:0;text-align:right;white-space:nowrap}
  .eicas{display:flex;flex-wrap:wrap;min-height:0;padding-top:10px}
  .eicas div{margin-right:15px}
@@ -211,6 +211,10 @@ ${operationsStyles}
   <div class="f" id="f-c7"><span class="k">CLAUDE 7D</span><span class="bar"><i></i><u></u></span><span class="v mono">—</span><span class="r mono">—</span></div>
   <div class="f" id="f-x5"><span class="k">CODEX 5H</span><span class="bar"><i></i><u></u></span><span class="v mono">—</span><span class="r mono">—</span></div>
   <div class="f" id="f-x7"><span class="k">CODEX 7D</span><span class="bar"><i></i><u></u></span><span class="v mono">—</span><span class="r mono">—</span></div>
+  <div class="f" id="f-ag5"><span class="k">AGY GEMINI 5H</span><span class="bar"><i></i><u></u></span><span class="v mono">—</span><span class="r mono">—</span></div>
+  <div class="f" id="f-ag7"><span class="k">AGY GEMINI 7D</span><span class="bar"><i></i><u></u></span><span class="v mono">—</span><span class="r mono">—</span></div>
+  <div class="f" id="f-ac5"><span class="k">AGY CLAUDE/GPT 5H</span><span class="bar"><i></i><u></u></span><span class="v mono">—</span><span class="r mono">—</span></div>
+  <div class="f" id="f-ac7"><span class="k">AGY CLAUDE/GPT 7D</span><span class="bar"><i></i><u></u></span><span class="v mono">—</span><span class="r mono">—</span></div>
  </div></section>
  <section class="panel" id="totP"><div class="ttl" id="totT">TOKEN TOTALIZER</div><div class="trng" id="trng"><button data-t="h1">1H</button><button data-t="h24">24H</button><button data-t="month">MONTH</button><button data-t="year">YEAR</button><button data-t="total" class="on">TOTAL</button></div>
   <div class="tot"><div class="odo"><span class="k in">IN</span><div class="digits" id="oIn"></div></div><div class="odx mono" id="oInAll">INCL. CACHE —</div>
@@ -423,6 +427,9 @@ function apply(f){
  $("tAvg").textContent=(t.avg!=null?t.avg.toFixed(0):"—")+" / "+(t.hottest!=null?t.hottest.toFixed(0):"—")+" °C";
  var sw=f.memory.swapBytes;$("swap").textContent=sw==null?"—":sw<1048576?"0 MB":sw<1073741824?Math.round(sw/1048576)+" MB":(sw/1073741824).toFixed(1)+" GB";$("swap").style.color=f.memory.level==="ok"?C.green:f.memory.level==="caution"?C.amber:C.red;
  fuel("f-c5",f.quota.claude.h5);fuel("f-c7",f.quota.claude.d7);fuel("f-x5",f.quota.codex.h5);fuel("f-x7",f.quota.codex.d7);
+ var aq=f.quota.agyGemini,ac=f.quota.agyClaudeGpt;
+ fuel("f-ag5",aq?aq.h5:{remaining:null,reset:null});fuel("f-ag7",aq?aq.d7:{remaining:null,reset:null});
+ fuel("f-ac5",ac?ac.h5:{remaining:null,reset:null});fuel("f-ac7",ac?ac.d7:{remaining:null,reset:null});
  chip("cTemp","TEMP",t.level==="ok"?"ok":t.level);chip("cSwap","SWAP",f.memory.level==="ok"?"ok":f.memory.level);
  var cpu=f.live.cpu||0,gpu=f.live.gpu||0;chip("loadChip",cpu>=90?"CPU HIGH":gpu>=95?"FULL POWER":"NORMAL",cpu>=90?"caution":"ok");
  var e=$("eicas");e.textContent="";if(!f.alerts.length){var d=document.createElement("div");d.className="normal";d.textContent="ALL SYSTEMS NORMAL";e.appendChild(d);}
