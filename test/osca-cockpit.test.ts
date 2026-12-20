@@ -172,7 +172,7 @@ describe("cockpit routes",()=>{
 describe("token ledger integration",()=>{
  const body={ok:true,init:"2026-10-25",at:now,ranges:{h1:{requests:1,inNew:10,inTotal:100,out:5},h24:{requests:2,inNew:20,inTotal:200,out:10},month:{requests:3,inNew:30,inTotal:300,out:15},year:{requests:4,inNew:40,inTotal:400,out:20},total:{requests:5,inNew:50,inTotal:500,out:25,from:1}},perDay:{inNew:2,out:1},archive:{files:6}};
  it("passes on only the token numbers",()=>{
-  const t=parseLedger(body);expect(t.ranges.total).toEqual({requests:5,inNew:50,inTotal:500,out:25});expect(t.init).toBe("2026-10-25");expect(JSON.stringify(t)).not.toContain("archive");
+  const t=parseLedger(body,now);expect(t.ranges.total).toEqual({requests:5,inNew:50,inTotal:500,out:25});expect(t.init).toBe("2026-10-25");expect(JSON.stringify(t)).not.toContain("archive");
   expect(()=>parseLedger({ok:false})).toThrow();
   const f=cockpitFrame({sensors:sensors(),llm:null,orca:null,status:status(),tokens:t,now});expect(f.sources.ledger).toBe(true);expect(f.tokens?.ranges.h24.out).toBe(10);
   expect(cockpitFrame({sensors:sensors(),llm:null,orca:null,status:status(),now}).tokens).toBeNull();

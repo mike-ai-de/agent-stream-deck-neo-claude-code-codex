@@ -33,6 +33,7 @@ export interface CockpitFrame{
  agents:{claude:{lamp:Lamp;open:number;working:number};codex:{lamp:Lamp;working:number;partial:boolean};agy:{lamp:Lamp;state:AgyState};hermes:{lamp:Lamp;whatsapp:string|null};orca:{lamp:Lamp;terminals:number;active:number;pi:number;piActive:number}};
  quota:{claude:{h5:QuotaWindow;d7:QuotaWindow};codex:{h5:QuotaWindow;d7:QuotaWindow};agyGemini:{h5:QuotaWindow;d7:QuotaWindow};agyClaudeGpt:{h5:QuotaWindow;d7:QuotaWindow}};
  tokens:TokenTotals|null;
+ tokenStatus:TokenStatus;
  flightdeck:FlightdeckFrame|null;
  modelInstances:ModelInstance[];
  imageGeneration?:ImageGenerationStatus;
@@ -42,14 +43,34 @@ export interface CockpitFrame{
 }
 export interface QuotaWindow{remaining:number|null;reset:number|null}
 export interface TokenRange{requests:number;inNew:number;inTotal:number;out:number}
+export interface TokenStatus{state:"fresh"|"stale"|"offline";ageMs:number|null}
 export interface TokenTotals{init:string;at:number;ranges:{h1:TokenRange;h24:TokenRange;month:TokenRange;year:TokenRange;total:TokenRange};perDay:{inNew:number;out:number}}
 
 // Totals from the independent OSCA Token Ledger service (127.0.0.1:9466). Only numbers are passed on.
-export function parseLedger(body:any):TokenTotals{
- const keys=["h1","h24","month","year","total"] as const;if(body?.ok!==true||typeof body.init!=="string"||!body.ranges)throw new Error("Invalid ledger response");
- const num=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v:0;
- const ranges=Object.fromEntries(keys.map(k=>{const r=body.ranges[k];if(!r)throw new Error("Missing range");return [k,{requests:num(r.requests),inNew:num(r.inNew),inTotal:num(r.inTotal),out:num(r.out)}];})) as TokenTotals["ranges"];
- return {init:body.init,at:num(body.at),ranges,perDay:{inNew:num(body.perDay?.inNew),out:num(body.perDay?.out)}};
+export function parseLedger(body:any,now=Date.now()):TokenTotals{
+ const keys=["h1","h24","month","year","total"] as const;
+ if(body?.ok!==true||typeof body.init!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(body.init)||!body.ranges)throw new Error("Invalid ledger response");
+ const num=(v:unknown)=>{
+  if(typeof v!=="number"||!Number.isInteger(v)||v<0)throw new Error("Invalid ledger number");
+  return v;
+ };
+ const at=num(body.at);
+ if(at<=0||at>now+5000)throw new Error("Invalid ledger timestamp");
+ const ranges=Object.fromEntries(keys.map(k=>{
+  const r=body.ranges[k];
+  if(!r)throw new Error("Missing range");
+  return [k,{requests:num(r.requests),inNew:num(r.inNew),inTotal:num(r.inTotal),out:num(r.out)}];
+ })) as TokenTotals["ranges"];
+ return {init:body.init,at,ranges,perDay:{inNew:num(body.perDay?.inNew),out:num(body.perDay?.out)}};
+}
+
+const TOKEN_STALE_MS=60000,TOKEN_OFFLINE_MS=120000;
+function tokenStatus(tokens:TokenTotals|null,now:number,failedSince:number|null):TokenStatus{
+ const ageMs=tokens?Math.max(0,now-tokens.at):null;
+ if(ageMs===null&&failedSince===null)return {state:"offline",ageMs};
+ if((ageMs??0)>=TOKEN_OFFLINE_MS||(failedSince!==null&&now-failedSince>=TOKEN_OFFLINE_MS))return {state:"offline",ageMs};
+ if(failedSince!==null||(ageMs??0)>=TOKEN_STALE_MS)return {state:"stale",ageMs};
+ return {state:"fresh",ageMs};
 }
 
 export const LIMITS={load:{caution:70,warning:90},temp:{caution:85,warning:95},swap:{caution:1024**3,warning:8*1024**3},quota:{caution:20,warning:10}} as const;
@@ -152,7 +173,7 @@ export function inklingFlow(previous:SlotSample[],cur:SlotSample):{samples:SlotS
  return {samples,tps,prefillTps};
 }
 
-export interface CockpitInputs{sensors:SensorFrame|null;llm:LlmState|null;strata?:LlmState|null;inkling?:LlmState|null;strataModel?:string|null;inklingModel?:string|null;orca:OrcaState|null;agyMarkers?:AgyMarker[]|null;status:any|null;tokens?:TokenTotals|null;flightdeck?:FlightdeckFrame|null;modelInstances?:ModelInstance[];modelCatalog?:ModelCatalog;now?:number}
+export interface CockpitInputs{sensors:SensorFrame|null;llm:LlmState|null;strata?:LlmState|null;inkling?:LlmState|null;strataModel?:string|null;inklingModel?:string|null;orca:OrcaState|null;agyMarkers?:AgyMarker[]|null;status:any|null;tokens?:TokenTotals|null;tokenFailureSince?:number|null;flightdeck?:FlightdeckFrame|null;modelInstances?:ModelInstance[];modelCatalog?:ModelCatalog;now?:number}
 export function cockpitFrame(i:CockpitInputs):CockpitFrame{
  const now=i.now??Date.now();const s=i.status?.snapshot;const sensors=i.sensors&&now-i.sensors.t<5000?i.sensors:null;
  const sessions=(x:any)=>Array.isArray(x?.value?.sessions)?x.value.sessions:[];
@@ -187,6 +208,7 @@ export function cockpitFrame(i:CockpitInputs):CockpitFrame{
  const pressure=pressureName(sensors?.pressure);const swap=sensors?.swap??null;
  const swapLevel=level(swap,LIMITS.swap.caution,LIMITS.swap.warning);
  const memLevel:Level=pressure==="CRITICAL"?"warning":pressure==="WARN"&&swapLevel==="ok"?"caution":swapLevel;
+ const tokens=i.tokens??null,tokenHealth=tokenStatus(tokens,now,i.tokenFailureSince??null);
  const frame:CockpitFrame={ok:true,t:now,
   live:{cpu:sensors?.cpu??null,cores:sensors?.cores??[],gpu:sensors?.gpu??null,at:sensors?.t??null},
   temp:{max:tMax,avg:sensors?.temp?.avg??null,hottest:sensors?.temp?.hottest??null,thermal,level:tempLevel},
@@ -202,12 +224,13 @@ export function cockpitFrame(i:CockpitInputs):CockpitFrame{
    orca:i.orca?{lamp:i.orca.active>0?"active":"idle",terminals:i.orca.terminals,active:i.orca.active,pi:i.orca.pi,piActive:i.orca.piActive}:{lamp:"off",terminals:0,active:0,pi:0,piActive:0},
   },
   quota:{claude:{h5:q(s?.claudeQuota,"5h"),d7:q(s?.claudeQuota,"7d")},codex:{h5:q(s?.codexQuota,"5h"),d7:q(s?.codexQuota,"7d")},agyGemini:{h5:q(s?.agyGeminiQuota,"5h"),d7:q(s?.agyGeminiQuota,"7d")},agyClaudeGpt:{h5:q(s?.agyClaudeGptQuota,"5h"),d7:q(s?.agyClaudeGptQuota,"7d")}},
-  tokens:i.tokens??null,
+  tokens,
+  tokenStatus:tokenHealth,
   flightdeck:i.flightdeck??null,
   modelInstances:instances,
   modelCatalog:i.modelCatalog??{state:"loading",models:[]},
   alerts:[],
-  sources:{sensors:!!sensors,neo:!!s,orca:!!i.orca,llm:!!i.llm,ledger:!!i.tokens},
+  sources:{sensors:!!sensors,neo:!!s,orca:!!i.orca,llm:!!i.llm,ledger:tokenHealth.state==="fresh"},
  };
  frame.alerts=alerts(frame);
  return frame;
@@ -231,7 +254,7 @@ export function alerts(f:CockpitFrame):Alert[]{
 export interface HubOptions{mingHealthUrl?:string;sensorsBin:string;agyActivityDir?:string;upstream:string;orcaBin?:string|null;ollamaLog?:string;intervalMs?:number;recorder?:FlightRecorder|null;ledgerUrl?:string|null;strataMetricsUrl?:string;additionalStrataMetricsUrls?:string[];modelCatalog?:CatalogOptions;flightdeckDataDir?:string|null}
 export class CockpitHub{
  private agyActivity:{launch:number;at:number;markers:AgyMarker[]|null}|null=null;
- private sensors:SensorFrame|null=null;private llm:LlmState|null=null;private orca:OrcaState|null=null;private status:any=null;private tokens:TokenTotals|null=null;private ledgerBody:any=null;private ledgerError:string|null=null;private flightdeck:FlightdeckFrame|null=null;
+ private sensors:SensorFrame|null=null;private llm:LlmState|null=null;private orca:OrcaState|null=null;private status:any=null;private tokens:TokenTotals|null=null;private ledgerBody:any=null;private ledgerError:string|null=null;private ledgerReceivedAt:number|null=null;private ledgerFailureSince:number|null=null;private flightdeck:FlightdeckFrame|null=null;
  private strata:LlmState|null=null;
  private imageGeneration:ImageGenerationStatus={model:"ming-image-0.2-design",state:"offline",completed:null,lastMs:null};
  private strataInstances=new Map<string,ModelInstance>();
@@ -245,7 +268,7 @@ export class CockpitHub{
  private inklingModel:string|null=null;private inklingModelAt=0;private strataModel:string|null=null;
  private child:ChildProcess|null=null;private timers:NodeJS.Timeout[]=[];private stopped=false;private restartDelay=1000;
  private listeners=new Set<(f:CockpitFrame)=>void>();
- constructor(private o:HubOptions){}
+ constructor(private o:HubOptions){if(o.ledgerUrl)this.ledgerFailureSince=Date.now();}
  start():this{
   this.spawnSensors();
   const every=(ms:number,fn:()=>Promise<void>)=>{let busy=false;const run=()=>{if(busy)return;busy=true;fn().catch(()=>{}).finally(()=>{busy=false;});};run();this.timers.push(setInterval(run,ms));};
@@ -274,7 +297,7 @@ export class CockpitHub{
   const now=Date.now();
   const observed=this.agyActivity;
   const agyMarkers=!this.o.agyActivityDir?[]:observed?.launch===this.sensors?.agyLaunch&&observed&&now-observed.at<3000?observed.markers:null;
-  const frame=cockpitFrame({now,agyMarkers,sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens,flightdeck:this.flightdeck,
+  const frame=cockpitFrame({now,agyMarkers,sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens,tokenFailureSince:this.ledgerFailureSince,flightdeck:this.flightdeck,
   modelCatalog:this.modelCatalog,modelInstances:[
    ...[...this.strataInstances.values()].sort((a,b)=>a.id.localeCompare(b.id)),
    ...this.ollamaInstances.map(row=>this.ollamaInstances.length===1?{...row,state:this.llm?.phase??"unknown",...modelRates(this.llm)}:row),
@@ -377,16 +400,24 @@ export class CockpitHub{
  }
  private async pollLedger():Promise<void>{
   // Read-only GET /api/tokens (never the Ledger CLI: cli.js runs ledger.run() and would write).
-  // The fetched body stays the only source of the official total; a failure removes the number,
-  // it never substitutes one. Retrieval time and last ingestion are carried separately (see stand.ts).
-  try{const body=await fetchJson(`${this.o.ledgerUrl}/api/tokens`,3000);this.tokens=parseLedger(body);this.ledgerBody=body;this.ledgerError=null;}
-  catch(e){this.tokens=null;this.ledgerBody=null;this.ledgerError=e instanceof Error?e.message:"unknown";}
+  try{
+   const body=await fetchJson(`${this.o.ledgerUrl}/api/tokens`,3000);
+   const tokens=parseLedger(body);
+   this.tokens=tokens;
+   this.ledgerBody=body;
+   this.ledgerReceivedAt=Date.now();
+   this.ledgerError=typeof body.lastError==="string"&&body.lastError?body.lastError:null;
+   this.ledgerFailureSince=this.ledgerError?this.ledgerFailureSince??this.ledgerReceivedAt:null;
+  }catch(e){
+   this.ledgerError=e instanceof Error?e.message:"unknown";
+   this.ledgerFailureSince??=Date.now();
+  }
   this.flightdeck=this.buildFlightdeck();
  }
  private buildFlightdeck():FlightdeckFrame|null{
   if(!this.o.ledgerUrl||!this.o.flightdeckDataDir)return null;
   const dir=this.o.flightdeckDataDir;
-  try{return flightdeckFrame({ledgerBody:this.ledgerBody,ledgerError:this.ledgerError,ledgerUrl:this.o.ledgerUrl,
+  try{return flightdeckFrame({ledgerBody:this.ledgerBody,ledgerError:this.ledgerError,ledgerUrl:this.o.ledgerUrl,ledgerReceivedAt:this.ledgerReceivedAt,
    readText:name=>{try{return fsSync.readFileSync(path.join(dir,name),"utf8");}catch{return null;}}});}
   catch{return null;}
  }

@@ -161,7 +161,18 @@ function build(d) {
   });
   w.addSpacer(4);
   if (fam !== "small") {
-    if (d.tokens) { const tt = d.tokens.ranges.total; text(w, "TOKENS IN " + compact(tt.inNew) + " · OUT " + compact(tt.out) + " · 24H " + compact(d.tokens.ranges.h24.inNew) + "/" + compact(d.tokens.ranges.h24.out), 10, C.cyan, "mono"); w.addSpacer(4); }
+    const tokenStatus = d.tokenStatus;
+    const tt = d.tokens?.ranges.total, day = d.tokens?.ranges.h24;
+    let line = tt && day ? "TOKENS IN " + compact(tt.inNew) + " · OUT " + compact(tt.out) + " · 24H " + compact(day.inNew) + "/" + compact(day.out) : "";
+    let color = C.cyan;
+    if (tokenStatus && tokenStatus.state !== "fresh") {
+      const seconds = tokenStatus.ageMs == null ? null : Math.floor(tokenStatus.ageMs / 1000);
+      if (line) line += " · ";
+      line += tokenStatus.state === "offline" ? "LEDGER OFFLINE" : seconds == null ? "LEDGER WARTET" : "LEDGER VERALTET";
+      if (seconds != null) line += " · " + (seconds < 60 ? seconds + " s" : Math.floor(seconds / 60) + " min") + " ALT";
+      color = tokenStatus.state === "offline" ? C.red : C.accent;
+    }
+    if (line) { text(w, line, 10, color, "mono"); w.addSpacer(4); }
   }
   text(w, (d.alerts.length ? "⚠ " : "") + alertText(d) + (fam === "small" ? "" : " · SWAP " + swapText(d.memory.swapBytes)), fam === "small" ? 9 : 10, levelColor(alertLevel(d)), "heavy");
   return w;

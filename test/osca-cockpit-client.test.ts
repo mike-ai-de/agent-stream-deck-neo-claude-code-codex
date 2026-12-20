@@ -121,6 +121,30 @@ describe("cockpit client script",()=>{
   sandbox.apply(frame);run(8);
   for(const r of ["1h","24h","7d","30d","live"]){try{handlers["rng-"+r]();}catch(e){errors.push(e);}await new Promise(res=>setImmediate(res));run(3);}
   for(const t of ["h1","h24","month","year","total"]){try{handlers["trng-"+t]();}catch(e){errors.push(e);}}
+  const display=document.getElementById;
+  const keys=["h1","h24","month","year","total"] as const;
+  const ranges=Object.fromEntries(keys.map((key,i)=>[key,{requests:i,inNew:i*7,inTotal:i*13,out:i*3}]));
+  const tokens={...frame.tokens!,ranges};
+  sandbox.apply({...frame,tokens:null,tokenStatus:{state:"offline",ageMs:null}});
+  expect(display("oIn").textContent).toBe("—");
+  expect(display("oOut").textContent).toBe("—");
+  expect(display("oReq").textContent).toBe("— REQUESTS");
+  for(const [state,ageMs,label,color] of [
+   ["stale",65000,"LEDGER VERALTET · 1 min ALT","yellow"],
+   ["offline",140000,"LEDGER OFFLINE · 2 min ALT","red"],
+   ["fresh",500,"",null],
+  ] as const){
+   sandbox.apply({...frame,tokens,tokenStatus:{state,ageMs}});
+   for(const [i,key] of keys.entries()){
+    handlers["trng-"+key]();
+    expect(display("oInAll").innerHTML).toBe("INCL. CACHE <b>"+i*13+"</b>");
+    expect(display("oReq").innerHTML).toContain("<b>"+i+"</b> REQUESTS");
+    expect(display("oIn").attrs["data-n"]).toBe("10");
+   }
+   expect(display("oLedger").textContent).toBe(label);
+   expect(display("oLedger").style.color).toBe(color?sandbox.C[color]:"");
+   expect(display("oLedger").hidden).toBe(state==="fresh");
+  }
   expect(errors).toEqual([]);
   expect(fetched.filter(u=>u.includes("/api/cockpit/history")).map(u=>u.split("=")[1])).toEqual(["1m","1m","1h","24h","7d","30d","1m"]);
   expect(document.getElementById("pkR").textContent).toBe("PEAK T/S · LAST MINUTE");

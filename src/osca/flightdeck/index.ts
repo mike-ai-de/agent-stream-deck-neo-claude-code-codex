@@ -32,6 +32,7 @@ export interface FlightdeckOptions {
   ledgerError: string | null;      // last failure reason (timeout, HTTP status, invalid JSON, service down)
   readText: (name: string) => string | null;
   ledgerUrl?: string;
+  ledgerReceivedAt?: number | null;
   now?: number;                    // injectable clock for tests
 }
 
@@ -46,9 +47,13 @@ export function flightdeckFrame(o: FlightdeckOptions): FlightdeckFrame {
     import_fehler: [...geladen.import_fehler],
   };
   const stand = o.ledgerBody !== null && o.ledgerBody !== undefined
-    ? mapLedgerStand(o.ledgerBody, abgerufenAm, o.ledgerUrl)
+    ? mapLedgerStand(o.ledgerBody, new Date(o.ledgerReceivedAt ?? o.now ?? Date.now()).toISOString(), o.ledgerUrl)
     : null;
-  if (stand) input.ledger_stand = stand;
+  if (stand) {
+    input.ledger_stand = stand;
+    if (o.ledgerError) input.import_fehler.unshift({ datei: "GET /api/tokens",
+      grund: `Letzter gültiger Ledger-Stand · aktuelle Abfrage: ${o.ledgerError}` });
+  }
   else input.import_fehler.unshift({ datei: "GET /api/tokens",
     grund: `Ledger-Dienst nicht erreichbar (${o.ledgerError ?? "keine gültige Antwort"}): die offizielle Summe ist nicht verfügbar, ein Ersatzwert wird nicht gebildet` });
   const view = buildView(input);

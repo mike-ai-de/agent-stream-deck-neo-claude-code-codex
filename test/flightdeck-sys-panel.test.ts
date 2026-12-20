@@ -57,8 +57,8 @@ function textOf(node: Knoten): string {
   return teile.filter(t => t !== "").join("\n");
 }
 
-function extractSysView(html: string): string {
-  const marker = "function sysView(){";
+function extractClientFunction(html: string, name = "sysView"): string {
+  const marker = `function ${name}(){`;
   const start = html.indexOf(marker);
   if (start < 0) throw new Error("sysView nicht im Seiten-Gerüst gefunden");
   let tiefe = 0, i = start + marker.length - 1;
@@ -98,7 +98,7 @@ interface Ansicht { text: string; kinder: number; titel: string; gerufen: string
 async function sysAnsicht(mobileAntwort: any, rahmen: any): Promise<Ansicht> {
   const { cockpitHtml } = await import("../src/osca/cockpit-page.js");
   const seite = cockpitHtml("pruef-nonce");
-  let quelltext = extractSysView(seite);
+  let quelltext = extractClientFunction(seite);
   const aufbereitet = quelltext.replace(".catch(function(){});",
     ".catch(function(e){globalThis.__schluckfehler=String((e&&e.stack)||e);});");
   if (aufbereitet === quelltext) throw new Error("Erwarteter verschluckender Fehlerpfad nicht gefunden – Prüfaufbereitung anpassen");
@@ -113,9 +113,9 @@ async function sysAnsicht(mobileAntwort: any, rahmen: any): Promise<Ansicht> {
   };
   const fetchStub = (url: string) => { gerufen.push(url); return Promise.resolve({ json: () => Promise.resolve(mobileAntwort) }); };
   const $ = (id: string) => (id === "sysG" ? sysG : id === "sysT" ? sysT : stubElement("div"));
-  const C = { yellow: "#ffd23f" }, pad = (n: number) => String(n).padStart(2, "0"), wall = () => {};
+  const C = { yellow: "#ffd23f", red: "#e84747" }, pad = (n: number) => String(n).padStart(2, "0"), wall = () => {};
   const errichter = new Function("document", "fetch", "$", "data", "C", "pad", "wall", "setInterval", "clearInterval",
-    quelltext + "\nreturn sysView;");
+    extractClientFunction(seite, "ledgerWarning") + "\n" + quelltext + "\nreturn sysView;");
   const sysView = (errichter as any)(dokument, fetchStub, $, rahmen, C, pad, wall, () => 0, () => {});
   sysView();
   // sysView() gibt das Versprechen nicht zurück; die Kette läuft als Mikroaufgabe.
@@ -130,7 +130,7 @@ async function sysAnsicht(mobileAntwort: any, rahmen: any): Promise<Ansicht> {
 describe("SYS-Panel: Ledger-Karte und NEO-Hinweis gleichzeitig (R1)", () => {
   it("Seiten-Gerüst überschreibt den Panel-Container nicht mehr per innerHTML", async () => {
     const { cockpitHtml } = await import("../src/osca/cockpit-page.js");
-    const quelltext = extractSysView(cockpitHtml("pruef-nonce"));
+    const quelltext = extractClientFunction(cockpitHtml("pruef-nonce"));
     expect(quelltext).not.toMatch(/g\.innerHTML\s*=/);
     expect(quelltext).toMatch(/function sysView\(\)\{fetch\("\/api\/mobile"/);
     // Der SYS-Umschalter ruft sysView() auf – ohne diesen Aufruf wäre die geprüfte Funktion irrelevant.
@@ -167,6 +167,15 @@ describe("SYS-Panel: Ledger-Karte und NEO-Hinweis gleichzeitig (R1)", () => {
     expect(ansicht.text).toContain("CPU");
     expect(ansicht.text).not.toContain("NEO OFFLINE");
     expect(ansicht.titel).toBe("SYSTEM STATUS · v0.3.1-osca.1");
+  });
+
+  it("zeigt die letzte offizielle Summe mit Alter auch bei getrenntem Neo-Hauptdienst", async () => {
+    const ansicht = await sysAnsicht({ ok: false }, {
+      ...rahmenVoll, tokenStatus: { state: "offline", ageMs: 125000 },
+    });
+    expect(ansicht.schluckfehler).toBe("");
+    expect(ansicht.text).toContain("LEDGER OFFLINE · 2 min ALT");
+    expect(ansicht.text).toContain("19.870 REQUESTS · IN 18.100.000 · OUT 1.500.000");
   });
 
   it("Ohne Cockpit-Rahmen: nur der Hinweis, keine ersponnene Summe", async () => {

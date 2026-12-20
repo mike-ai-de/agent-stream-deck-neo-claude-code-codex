@@ -220,7 +220,7 @@ ${operationsStyles}
  </div></section>
  <section class="panel" id="totP"><div class="ttl" id="totT">TOKEN TOTALIZER</div><div class="trng" id="trng"><button data-t="h1">1H</button><button data-t="h24">24H</button><button data-t="month">MONTH</button><button data-t="year">YEAR</button><button data-t="total" class="on">TOTAL</button></div>
   <div class="tot"><div class="odo"><span class="k in">IN</span><div class="digits" id="oIn"></div></div><div class="odx mono" id="oInAll">INCL. CACHE —</div>
-  <div class="odo"><span class="k out">OUT</span><div class="digits" id="oOut"></div></div><div class="odx mono" id="oReq">— REQUESTS</div></div></section>
+  <div class="odo"><span class="k out">OUT</span><div class="digits" id="oOut"></div></div><div class="odx mono" id="oReq">— REQUESTS</div><div class="odx mono" id="oLedger" hidden role="status"></div></div></section>
  <section class="panel span" id="eicasP"><div class="ttl">EICAS</div><div class="status"><span class="chip" id="cTemp">TEMP</span><span class="chip" id="cSwap">SWAP</span></div><div class="eicas mono" id="eicas"><div class="normal">ALL SYSTEMS NORMAL</div></div></section>
  </div>
  <div id="sys" class="span">${operationsMarkup}<section class="panel"><div class="ttl" id="sysT">SYSTEM STATUS</div><div class="sysg" id="sysG"><div class="hint">LOADING…</div></div><a class="wlink" href="/widget">WIDGET FÜR SPERRBILDSCHIRM EINRICHTEN ›</a></section></div>
@@ -280,10 +280,25 @@ function odo(el,value,digits){
  var cells=el.querySelectorAll(".dg");for(var j=0;j<cells.length;j++){cells[j].className="dg"+(j<lead?" lead":"")+(j===cells.length-1?" last":"");cells[j].firstChild.style.transform="translateY(-"+(Number(str[j])*1.25)+"em)";}
 }
 var tokRange="total";
-function totalizer(){var t=data&&data.tokens;if(!t){$("oInAll").textContent="LEDGER OFFLINE";odo($("oIn"),0,10);odo($("oOut"),0,10);return;}
+function ledgerWarning(){
+ var info=data&&data.tokenStatus;if(!info||info.state==="fresh")return null;
+ var seconds=info.ageMs==null?null:Math.floor(info.ageMs/1000);
+ var age=seconds==null?"":(" · "+(seconds<60?seconds+" s":Math.floor(seconds/60)+" min")+" ALT");
+ return {text:(info.state==="offline"?"LEDGER OFFLINE":seconds==null?"LEDGER WARTET":"LEDGER VERALTET")+age,color:info.state==="offline"?C.red:C.yellow};
+}
+function totalizer(){
+ var t=data&&data.tokens,warning=ledgerWarning(),status=$("oLedger");
+ var warningText=warning?warning.text:"";if(status.textContent!==warningText)status.textContent=warningText;
+ status.style.color=warning?warning.color:"";status.hidden=!warning;
+ if(!t){
+  ["oIn","oOut"].forEach(function(id){var el=$(id);el.setAttribute("data-n","");el.textContent="—";});
+  $("oInAll").textContent="INCL. CACHE —";$("oReq").textContent="— REQUESTS";$("totT").textContent="TOKEN TOTALIZER";return;
+ }
  var r=t.ranges[tokRange];odo($("oIn"),r.inNew,10);odo($("oOut"),r.out,10);
  var d=t.init.split("-");$("totT").textContent="TOKEN TOTALIZER · SINCE "+d[2]+"."+d[1]+"."+d[0];
- $("oInAll").innerHTML="INCL. CACHE <b>"+r.inTotal.toLocaleString("de-DE")+"</b>";$("oReq").innerHTML="<b>"+r.requests.toLocaleString("de-DE")+"</b> REQUESTS · Ø/DAY IN <b>"+t.perDay.inNew.toLocaleString("de-DE")+"</b>";}
+ $("oInAll").innerHTML="INCL. CACHE <b>"+r.inTotal.toLocaleString("de-DE")+"</b>";$("oReq").innerHTML="<b>"+r.requests.toLocaleString("de-DE")+"</b> REQUESTS · Ø/DAY IN <b>"+t.perDay.inNew.toLocaleString("de-DE")+"</b>";
+}
+
 function vu(cv,now,dt){
  var g=fit(cv),x=g.x,w=g.w,h=g.h;x.clearRect(0,0,w,h);var n=cores.length||18,gap=3,bw=(w-gap*(n-1))/n,seg=14,sh=(h-seg)/seg;
  for(var i=0;i<n;i++){var v=cores[i]||0;
@@ -472,7 +487,8 @@ document.addEventListener("visibilitychange",function(){if(document.visibilitySt
 var wl=null;function lock(){if(!("wakeLock" in navigator))return;navigator.wakeLock.request("screen").then(function(l){wl=l;}).catch(function(){});}
 lock();document.addEventListener("click",function(){if(!wl||wl.released)lock();});
 function sysView(){fetch("/api/mobile",{cache:"no-store"}).then(function(r){return r.json();}).then(function(m){var g=$("sysG");g.textContent="";
- if(data&&data.flightdeck){var fd=data.flightdeck,thf=document.createElement("div");thf.className="hint";thf.style.textAlign="left";thf.style.color=C.yellow;thf.style.paddingTop="10px";thf.textContent="FLIGHT DECK · OFFIZIELLE SUMME UND LOKALE MODELLZUORDNUNG";g.appendChild(thf);
+ var ledgerState=ledgerWarning();
+ if(data&&data.flightdeck){var fd=data.flightdeck,thf=document.createElement("div");thf.className="hint";thf.style.textAlign="left";thf.style.color=C.yellow;thf.style.paddingTop="10px";thf.textContent="FLIGHT DECK · OFFIZIELLE SUMME UND LOKALE MODELLZUORDNUNG"+(ledgerState?" · "+ledgerState.text:"");if(ledgerState)thf.style.color=ledgerState.color;g.appendChild(thf);
   var hh=function(iso){if(!iso)return "unbekannt";var d=new Date(iso);return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());};
   var sysrow=function(k,v,sm,stale){var r=document.createElement("div");r.className="sysr"+(stale?" stale":"");var kk=document.createElement("div");kk.className="k";kk.textContent=k;var vv=document.createElement("div");vv.className="v mono";vv.textContent=v;if(sm){var ss=document.createElement("small");ss.textContent=sm;vv.appendChild(ss);}r.appendChild(kk);r.appendChild(vv);g.appendChild(r);};
   sysrow("OFFIZIELLE SUMME (LEDGER)",fd.offiziell?fd.offiziell.requests.toLocaleString("de-DE")+" REQUESTS · IN "+(fd.offiziell.inTotal==null?"—":fd.offiziell.inTotal.toLocaleString("de-DE"))+" · OUT "+(fd.offiziell.out==null?"—":fd.offiziell.out.toLocaleString("de-DE")):"NICHT VERFUEGBAR","abgerufen "+hh(fd.abgerufen_am)+" · letzter Einlauf "+hh(fd.letzter_einlauf_am)+" · Import "+(fd.import.status==="fehler"?"FEHLER":fd.import.status)+(fd.import.last_error?" ("+fd.import.last_error+")":""),!fd.offiziell);
@@ -486,7 +502,7 @@ function sysView(){fetch("/api/mobile",{cache:"no-store"}).then(function(r){retu
 // niemals per innerHTML über den Container – sonst verschwindet die bereits gerenderte Ledger-Karte.
 if(!m.ok){var hoff=document.createElement("div");hoff.className="hint";hoff.style.textAlign="left";hoff.style.color=C.yellow;hoff.textContent="NEO OFFLINE";if(g.firstChild){g.insertBefore(hoff,g.firstChild);}else{g.appendChild(hoff);}
  $("sysT").textContent="SYSTEM STATUS · NEO OFFLINE";wall();return;}
- if(data&&data.tokens){var th=document.createElement("div");th.className="hint";th.style.textAlign="left";th.style.color=C.yellow;th.style.paddingTop="10px";th.textContent="TOKENS · SINCE "+data.tokens.init;g.appendChild(th);
+ if(data&&data.tokens){var th=document.createElement("div");th.className="hint";th.style.textAlign="left";th.style.color=C.yellow;th.style.paddingTop="10px";var warning=ledgerWarning();th.textContent="TOKENS · SINCE "+data.tokens.init+(warning?" · "+warning.text:"");if(warning)th.style.color=warning.color;g.appendChild(th);
   [["h1","LAST HOUR"],["h24","LAST 24 H"],["month","THIS MONTH"],["year","THIS YEAR"],["total","TOTAL"]].forEach(function(z){var r=data.tokens.ranges[z[0]],row=document.createElement("div");row.className="sysr";var k=document.createElement("div");k.className="k";k.textContent=z[1];var v=document.createElement("div");v.className="v mono";v.textContent="IN "+r.inNew.toLocaleString("de-DE")+" · OUT "+r.out.toLocaleString("de-DE");var sm=document.createElement("small");sm.textContent="incl. cache "+r.inTotal.toLocaleString("de-DE")+" · "+r.requests.toLocaleString("de-DE")+" requests";v.appendChild(sm);row.appendChild(k);row.appendChild(v);g.appendChild(row);});}
  m.pages.forEach(function(pg){var h=document.createElement("div");h.className="hint";h.style.textAlign="left";h.style.color=C.yellow;h.style.paddingTop="10px";h.textContent=pg.name;g.appendChild(h);
   pg.tiles.forEach(function(t){var r=document.createElement("div");r.className="sysr"+(t.quality==="stale"||t.quality==="unavailable"?" stale":"");r.setAttribute("data-component",t.module);var k=document.createElement("div");k.className="k";k.textContent=t.title;var v=document.createElement("div");v.className="v mono";
