@@ -1,3 +1,4 @@
+import {AGY_ACTIVITY_DIR} from "../src/osca/agy-activity.js";
 import {localOperations} from "../src/osca/operations.js";
 import {createMobileServer} from "../src/osca/mobile.js";
 import {History} from "../src/osca/history.js";
@@ -28,7 +29,7 @@ const modelCatalog={
 // Flight-Deck-Anbindung: read-only data dir of the Token Ledger (its journals) for the local evidence side.
 const flightdeckDataDir=process.env.OSCA_LEDGER_DATA||"/Volumes/OSCA-DATA/Projects/OSCA/Token-Ledger/data";
 const mingHealthUrl=process.env.OSCA_MING_HEALTH_URL||"http://127.0.0.1:18090/health";
-const cockpit=new CockpitHub({mingHealthUrl,sensorsBin,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl,additionalStrataMetricsUrls,modelCatalog,flightdeckDataDir}).start();
+const cockpit=new CockpitHub({mingHealthUrl,sensorsBin,agyActivityDir:AGY_ACTIVITY_DIR,upstream,orcaBin,recorder,ledgerUrl,strataMetricsUrl,additionalStrataMetricsUrls,modelCatalog,flightdeckDataDir}).start();
 const strataPorts=[...new Set([strataMetricsUrl,...additionalStrataMetricsUrls].map(url=>Number(new URL(url).port)))];
 const operations=localOperations(()=>cockpit.operationsStrata(),strataPorts);
 const server=createMobileServer({port,upstream,history,cockpit,operations});

@@ -1,0 +1,25 @@
+{
+  "osca-flight-deck-activity": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "'/ABSOLUTE/PATH/TO/node' '/ABSOLUTE/PATH/TO/dist/scripts/osca-agy-hook.js'",
+        "timeout": 2
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "'/ABSOLUTE/PATH/TO/node' '/ABSOLUTE/PATH/TO/dist/scripts/osca-agy-hook.js'",
+        "timeout": 2
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "'/ABSOLUTE/PATH/TO/node' '/ABSOLUTE/PATH/TO/dist/scripts/osca-agy-hook.js' stop",
+        "timeout": 2
+      }
+    ]
+  }
+}

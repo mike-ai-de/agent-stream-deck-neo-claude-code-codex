@@ -1,3 +1,4 @@
+import { agyState, readAgyMarkers, type AgyMarker, type AgyState } from "./agy-activity.js";
 import type { StrataReading } from "./operations.js";
 import {spawn,type ChildProcess} from "node:child_process";
 import fs from "node:fs/promises";
@@ -15,7 +16,7 @@ import type {FlightRecorder} from "./recorder.js";
 export type Lamp="active"|"idle"|"off"|"unknown";
 export type Level="ok"|"caution"|"warning";
 export type LlmPhase="idle"|"reading"|"writing"|"unknown";
-export interface SensorFrame{t:number;cpu?:number;cores?:number[];gpu?:number;temp?:{max:number;avg:number;hottest:number;sensors:number};thermal?:string;swap?:number;pressure?:number}
+export interface SensorFrame{t:number;cpu?:number;cores?:number[];agyLaunch?:number;gpu?:number;temp?:{max:number;avg:number;hottest:number;sensors:number};thermal?:string;swap?:number;pressure?:number}
 export interface LlmState{phase:LlmPhase;tps:number|null;lastTps:number|null;prefillTps:number|null;progress:number|null}
 export interface LoadedEngine{kind:"ollama"|"strata"|"inkling";model:string}
 export interface OrcaState{running:boolean;terminals:number;active:number;pi:number;piActive:number}
@@ -29,7 +30,7 @@ export interface CockpitFrame{
  llm:LlmState&{model:string|null;loaded:boolean;lamp:Lamp;engines:LoadedEngine[]};
  strata:LlmState|null;
  inkling:LlmState|null;
- agents:{claude:{lamp:Lamp;open:number;working:number};codex:{lamp:Lamp;working:number;partial:boolean};hermes:{lamp:Lamp;whatsapp:string|null};orca:{lamp:Lamp;terminals:number;active:number;pi:number;piActive:number}};
+ agents:{claude:{lamp:Lamp;open:number;working:number};codex:{lamp:Lamp;working:number;partial:boolean};agy:{lamp:Lamp;state:AgyState};hermes:{lamp:Lamp;whatsapp:string|null};orca:{lamp:Lamp;terminals:number;active:number;pi:number;piActive:number}};
  quota:{claude:{h5:QuotaWindow;d7:QuotaWindow};codex:{h5:QuotaWindow;d7:QuotaWindow};agyGemini:{h5:QuotaWindow;d7:QuotaWindow};agyClaudeGpt:{h5:QuotaWindow;d7:QuotaWindow}};
  tokens:TokenTotals|null;
  flightdeck:FlightdeckFrame|null;
@@ -59,6 +60,7 @@ export function parseSensorLine(line:string):SensorFrame|null{
  if(!d||typeof d!=="object"||!Number.isFinite(d.t))return null;
  const pct=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100?v:undefined;
  const f:SensorFrame={t:d.t};
+ if(Number.isSafeInteger(d.agyLaunch)&&d.agyLaunch>=0&&d.agyLaunch<=d.t)f.agyLaunch=d.agyLaunch;
  f.cpu=pct(d.cpu);f.gpu=pct(d.gpu);
  if(Array.isArray(d.cores))f.cores=d.cores.map((x:unknown)=>pct(x)??0).slice(0,64);
  if(d.temp&&[d.temp.max,d.temp.avg,d.temp.hottest].every(v=>typeof v==="number"&&v>0&&v<150))f.temp={max:d.temp.max,avg:d.temp.avg,hottest:d.temp.hottest,sensors:Number(d.temp.sensors)||0};
@@ -150,7 +152,7 @@ export function inklingFlow(previous:SlotSample[],cur:SlotSample):{samples:SlotS
  return {samples,tps,prefillTps};
 }
 
-export interface CockpitInputs{sensors:SensorFrame|null;llm:LlmState|null;strata?:LlmState|null;inkling?:LlmState|null;strataModel?:string|null;inklingModel?:string|null;orca:OrcaState|null;status:any|null;tokens?:TokenTotals|null;flightdeck?:FlightdeckFrame|null;modelInstances?:ModelInstance[];modelCatalog?:ModelCatalog;now?:number}
+export interface CockpitInputs{sensors:SensorFrame|null;llm:LlmState|null;strata?:LlmState|null;inkling?:LlmState|null;strataModel?:string|null;inklingModel?:string|null;orca:OrcaState|null;agyMarkers?:AgyMarker[]|null;status:any|null;tokens?:TokenTotals|null;flightdeck?:FlightdeckFrame|null;modelInstances?:ModelInstance[];modelCatalog?:ModelCatalog;now?:number}
 export function cockpitFrame(i:CockpitInputs):CockpitFrame{
  const now=i.now??Date.now();const s=i.status?.snapshot;const sensors=i.sensors&&now-i.sensors.t<5000?i.sensors:null;
  const sessions=(x:any)=>Array.isArray(x?.value?.sessions)?x.value.sessions:[];
@@ -158,6 +160,7 @@ export function cockpitFrame(i:CockpitInputs):CockpitFrame{
  const working=(l:any[])=>l.filter(x=>x?.state==="working").length;
  const claudeWorking=working(claudeS),codexWorking=working(codexS);
  const lampFor=(ok:boolean,active:boolean):Lamp=>!ok?"unknown":active?"active":"idle";
+ const agy=agyState(sensors?.t!==undefined&&sensors.t<=now?sensors.agyLaunch:undefined,i.agyMarkers===undefined?[]:i.agyMarkers,now);
  const hermesState=s?.hermes?.value?.state;
  const models:any[]=Array.isArray(s?.ollama?.value?.models)?s.ollama.value.models:[];
  const llm=i.llm??{phase:"unknown" as LlmPhase,tps:null,lastTps:null,prefillTps:null,progress:null};
@@ -194,6 +197,7 @@ export function cockpitFrame(i:CockpitInputs):CockpitFrame{
   agents:{
    claude:{lamp:lampFor(!!s?.claude,claudeWorking>0),open:claudeS.filter((x:any)=>x?.open).length,working:claudeWorking},
    codex:{lamp:lampFor(!!s?.codex,codexWorking>0),working:codexWorking,partial:s?.codex?.quality!=="ok"},
+   agy:{state:agy,lamp:agy==="WORKING"?"active":agy==="UNKNOWN"?"unknown":agy==="CLOSED"?"off":"idle"},
    hermes:{lamp:!s?.hermes||hermesState==="unknown"?"unknown":hermesState==="stopped"?"off":lampFor(true,hermesState==="working"),whatsapp:s?.hermes?.value?.whatsapp??null},
    orca:i.orca?{lamp:i.orca.active>0?"active":"idle",terminals:i.orca.terminals,active:i.orca.active,pi:i.orca.pi,piActive:i.orca.piActive}:{lamp:"off",terminals:0,active:0,pi:0,piActive:0},
   },
@@ -224,8 +228,9 @@ export function alerts(f:CockpitFrame):Alert[]{
  return a.sort((x,y)=>(x.level==="warning"?0:1)-(y.level==="warning"?0:1));
 }
 
-export interface HubOptions{mingHealthUrl?:string;sensorsBin:string;upstream:string;orcaBin?:string|null;ollamaLog?:string;intervalMs?:number;recorder?:FlightRecorder|null;ledgerUrl?:string|null;strataMetricsUrl?:string;additionalStrataMetricsUrls?:string[];modelCatalog?:CatalogOptions;flightdeckDataDir?:string|null}
+export interface HubOptions{mingHealthUrl?:string;sensorsBin:string;agyActivityDir?:string;upstream:string;orcaBin?:string|null;ollamaLog?:string;intervalMs?:number;recorder?:FlightRecorder|null;ledgerUrl?:string|null;strataMetricsUrl?:string;additionalStrataMetricsUrls?:string[];modelCatalog?:CatalogOptions;flightdeckDataDir?:string|null}
 export class CockpitHub{
+ private agyActivity:{launch:number;at:number;markers:AgyMarker[]|null}|null=null;
  private sensors:SensorFrame|null=null;private llm:LlmState|null=null;private orca:OrcaState|null=null;private status:any=null;private tokens:TokenTotals|null=null;private ledgerBody:any=null;private ledgerError:string|null=null;private flightdeck:FlightdeckFrame|null=null;
  private strata:LlmState|null=null;
  private imageGeneration:ImageGenerationStatus={model:"ming-image-0.2-design",state:"offline",completed:null,lastMs:null};
@@ -244,6 +249,7 @@ export class CockpitHub{
  start():this{
   this.spawnSensors();
   const every=(ms:number,fn:()=>Promise<void>)=>{let busy=false;const run=()=>{if(busy)return;busy=true;fn().catch(()=>{}).finally(()=>{busy=false;});};run();this.timers.push(setInterval(run,ms));};
+  if(this.o.agyActivityDir)every(1000,()=>this.pollAgy());
   every(1000,()=>this.pollLlm());
   every(1000,()=>this.pollInkling());
   const strataMetricsUrl=this.o.strataMetricsUrl;
@@ -264,7 +270,11 @@ export class CockpitHub{
   return this;
  }
  stop():void{this.stopped=true;for(const t of this.timers)clearInterval(t);this.timers=[];this.child?.kill("SIGTERM");this.child=null;this.listeners.clear();}
- frame():CockpitFrame{const frame=cockpitFrame({sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens,flightdeck:this.flightdeck,
+ frame():CockpitFrame{
+  const now=Date.now();
+  const observed=this.agyActivity;
+  const agyMarkers=!this.o.agyActivityDir?[]:observed?.launch===this.sensors?.agyLaunch&&observed&&now-observed.at<3000?observed.markers:null;
+  const frame=cockpitFrame({now,agyMarkers,sensors:this.sensors,llm:this.llm,strata:this.strata,inkling:this.inkling,strataModel:this.strataModel,inklingModel:this.inklingModel,orca:this.orca,status:this.status,tokens:this.tokens,flightdeck:this.flightdeck,
   modelCatalog:this.modelCatalog,modelInstances:[
    ...[...this.strataInstances.values()].sort((a,b)=>a.id.localeCompare(b.id)),
    ...this.ollamaInstances.map(row=>this.ollamaInstances.length===1?{...row,state:this.llm?.phase??"unknown",...modelRates(this.llm)}:row),
@@ -284,6 +294,13 @@ export class CockpitHub{
   child.on("error",()=>{});child.on("exit",()=>{if(this.child===child)this.child=null;this.retrySensors();});
  }
  private retrySensors():void{if(this.stopped)return;const t=setTimeout(()=>this.spawnSensors(),this.restartDelay);t.unref();this.restartDelay=Math.min(this.restartDelay*2,30000);}
+ private async pollAgy():Promise<void>{
+  const launch=this.sensors?.agyLaunch;
+  if(!launch||!this.o.agyActivityDir){this.agyActivity=null;return;}
+  const at=Date.now();
+  const markers=await readAgyMarkers(this.o.agyActivityDir,launch);
+  this.agyActivity={launch,at,markers};
+ }
  private async pollLlm():Promise<void>{
   const file=this.o.ollamaLog??path.join(os.homedir(),".ollama/logs/server.log");
   try{const st=await fs.stat(file);this.llm=parseLlamaLog(await tail(file,64*1024),st.mtimeMs);}catch{this.llm=null;}

@@ -4,6 +4,7 @@
 //   macOS thermal state, swap usage and memory pressure level.
 // Needs no administrator rights. It never writes anything except stdout.
 import Foundation
+import AppKit
 import IOKit
 
 let intervalMs = max(100, Int(CommandLine.arguments.dropFirst().first ?? "250") ?? 250)
@@ -112,18 +113,35 @@ func thermalState() -> String {
 }
 func round1(_ v: Double) -> Double { (v * 10).rounded() / 10 }
 
+// A missing console session or app launch date leaves presence unverified.
+func agyLaunch() -> Int? {
+  var console = stat()
+  guard stat("/dev/console", &console) == 0, console.st_uid == getuid() else { return nil }
+  let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.antigravity")
+    .filter { !$0.isTerminated }
+  if apps.isEmpty { return 0 }
+  guard apps.count == 1, let launch = apps[0].launchDate else { return nil }
+  return Int(launch.timeIntervalSince1970 * 1000)
+}
+
 // MARK: Loop
 setupTemperatures()
 setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGPIPE, SIG_IGN)
 _ = sampleCpu()
 var tick = 0
+var lastAgyLaunch: Int?
 var lastTemps: [String: Any]?
 while true {
   usleep(useconds_t(intervalMs * 1000))
-  if tick % tempEvery == 0 { lastTemps = sampleTemperatures() }
+  if tick % tempEvery == 0 {
+    lastTemps = sampleTemperatures()
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.001))
+    lastAgyLaunch = agyLaunch()
+  }
   tick += 1
   var frame: [String: Any] = ["t": Int(Date().timeIntervalSince1970 * 1000), "thermal": thermalState()]
+  if let launch = lastAgyLaunch { frame["agyLaunch"] = launch }
   if let cpu = sampleCpu() { frame["cpu"] = round1(cpu.total); frame["cores"] = cpu.cores.map(round1) }
   if let gpu = sampleGpu() { frame["gpu"] = gpu }
   if let lastTemps { frame["temp"] = lastTemps }

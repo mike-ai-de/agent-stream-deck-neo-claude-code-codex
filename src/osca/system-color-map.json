@@ -2,9 +2,9 @@
   "version": "1.0.0",
   "corporateDesign": {
     "name": "Mike Schweiger",
-    "version": "1.0.0",
-    "source": "https://app.notion.com/p/4113c6c7d01481dd9a1bf089f68c36c6",
-    "sourceSha256": "2a67ece187c9e617eefb34be3769d931b247bdc23aa9df5502619d26811b1ea3"
+    "version": "2.0.0",
+    "source": "/Volumes/OSCA-DATA/Projects/corporate-design/Design-System/system-tokens.json",
+    "sourceSha256": "9de68b59858e209e116299196aa60455cd00bc7497af04d78b4962ed487f26e5"
   },
   "usage": "Resolve entries through palette. Use group and ID as the stable identity and keep a visible label. Hues can repeat across groups and among infrastructure components. Status always comes from status, even when its hue is also used for an identity.",
   "palette": {
@@ -32,6 +32,7 @@
   "agents": {
     "claude": "orange",
     "codex": "blue",
+    "agy": "cyan",
     "hermes": "yellow",
     "pi": "mint",
     "orca": "cyan"
@@ -101,6 +102,7 @@
     "agents": {
       "claude": "claude",
       "codex": "codex",
+      "agy": "agy",
       "hermes": "hermes",
       "orca": "pi"
     },
