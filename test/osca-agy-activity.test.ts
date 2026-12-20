@@ -26,6 +26,14 @@ describe("Antigravity App lifecycle", () => {
     expect(hookMetadata(input)).toEqual({ id, event });
   });
 
+  it("recognizes App lifecycle events when the private transcript filename changes", () => {
+    const payload = { hookEventName: "PreInvocation", conversationId: id };
+    const appPath = `/Users/test-user/.gemini/antigravity/brain/${id}/example.storage`;
+    expect(hookMetadata(JSON.stringify({ ...payload, transcriptPath: appPath }))).toEqual({ id, event: "model" });
+    expect(hookMetadata(JSON.stringify({ ...payload, transcriptPath: appPath.replace(id, id2) }))).toBeNull();
+    expect(hookMetadata(JSON.stringify({ ...payload, transcriptPath: appPath.replace("example.storage", "../../unrelated") }))).toBeNull();
+  });
+
   it("rejects CLI/IDE paths, a nested event, duplicate evidence and truncated input", () => {
     const payload = { hookEventName: "PreInvocation", conversationId: id, transcriptPath: path };
     for (const suffix of ["-cli", "-ide"]) {

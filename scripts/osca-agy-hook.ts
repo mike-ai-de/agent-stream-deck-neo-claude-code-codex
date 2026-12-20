@@ -43,10 +43,10 @@ export function hookMetadata(input: string): { id: string; event: AgyEvent } | n
 
   const id = values.get('"conversationId"')?.match(/^"([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})"$/i)?.[1];
   const transcript = values.get('"transcriptPath"');
-  // App and CLI can share global hook configuration. Match the documented App-only
-  // path layout in the envelope and never open or persist that path.
-  if (!id || !transcript?.endsWith('/.system_generated/logs/transcript.jsonl"') ||
-      !transcript.includes('/.gemini/antigravity/brain/' + id + '/')) return null;
+  // App and CLI can share global hook configuration. The App namespace and
+  // conversation directory identify the source; the private filename may vary.
+  const appPath = transcript?.match(/^"(?:~|\/[^"\\]+)\/\.gemini\/antigravity\/brain\/([^/"\\]+)\/([^"\\]+)"$/);
+  if (!id || appPath?.[1] !== id || appPath[2].split("/").some(part => !part || part === "." || part === "..")) return null;
   switch (values.get('"hookEventName"')) {
     case '"PreInvocation"': return { id, event: "model" };
     case '"PostInvocation"': return { id, event: "between" };
