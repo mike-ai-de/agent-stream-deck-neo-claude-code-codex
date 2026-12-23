@@ -2,6 +2,26 @@
 
 Betriebsdokumentation zum produktiven Ledger-Anschluss rc.68/R1, zur digitalen Live-Anzeige und zum dynamischen Token-Verlauf.
 
+## Agenten im Flight Deck · 23.12.2026
+Die Kopfzeile zeigt Claude, Codex, AGY, Hermes, Orca und Pi getrennt. Auf schmalen Bildschirmen stehen drei Kacheln je Reihe.
+- **Claude BG · PI** zeigt einen Pi-Prozess aus dem Claude-Prozessbaum oder dessen temporärem Arbeitsbereich. Claude kann dabei selbst auf Eingaben warten.
+- **Pi** zählt auch Prozesse außerhalb von Orca. OPEN bedeutet geöffnet. WORKING beruht auf aktueller Orca-Terminalausgabe oder einem zuordenbaren Modellaufruf. Die Anzeige nimmt den höheren der beiden Zähler, um Doppelzählungen zu vermeiden.
+- **Orca** zeigt aktive und verbundene Terminals. 0/4 ist mit einem separat laufenden Pi vereinbar.
+- **Hermes** zeigt CRON für geplante Aufrufe, DIREKT für Desktop oder CLI und GEMISCHT bei Überschneidung. Ohne eindeutige Herkunft bleibt WORKING. Die Erkennung nutzt das Hauptprofil.
+- **Modelle** zeigen bei aktiver Verarbeitung die vermutete Zuordnung, etwa Claude → Pi. Grundlage sind lokale Verbindungen und Prozessdaten. Bei mehreren erkannten Auftraggebern bleibt das Feld leer. Eine offene Verbindung kann eine Anfrage überdauern.
+
+Der mobile Dienst liest alle zwei Sekunden lokale Prozessnamen, Node-Prozesstitel, Pi-Arbeitsverzeichnisse, TCP-Verbindungen und das Ende des Hermes-Agentenlogs. Er überträgt ausschließlich zusammengefasste Zähler, Zustände und feste Bezeichnungen. Die Erkennung umfasst Inkling (11435), Strata (18080/18081) und Ollama (11434 mit einem geladenen Modell). Zeitgrenze für offene Hermes-Turns zehn Minuten. Ausgefallene Quellen und kurze Anfragen können Lücken verursachen.
+
+Produktivrevision `92a6dd47`. Rückweg über die gesicherte Version `~/.local/share/osca-neo-mobile/dist.before-pi-20261223` und Neustart von `de.osca.neo-mobile`. Sensorprogramm unverändert. 206 Tests bestanden. Chrome-Prüfung bei 320, 375, 390, 430, 768 und 1440 Pixeln.
+
+### Scriptable-Widget · 23.12.2026
+
+Das Widget zeigt eine Momentaufnahme. Scriptable bittet nach fünf Minuten um Aktualisierung, den tatsächlichen Zeitpunkt bestimmt iOS. Die Lampen stehen in der Reihenfolge C (Claude), X (Codex), A (AGY), H (Hermes), O (Orca), P (Pi) und L (LLM). ● bedeutet aktiv, ○ inaktiv und ? unbekannt.
+
+Kompakte Ansichten zeigen C BG→P für Claude mit Pi im Hintergrund und H CRON für einen geplanten Hermes-Aufruf. Die mittlere und große Ansicht ergänzen die verfügbare Modellzuordnung. Das runde Widget bleibt ein Messinstrument. Für die Rate hat ein schreibendes Modell Vorrang vor einem lesenden.
+
+Der lokale Scriptable-iCloud-Stand von OSCA.js und der Download unter `/widget.js` stammen aus demselben Generator. Die Serveradresse bleibt gerätespezifisch. Der Download ist über `/widget` am privaten Zugang verfügbar. Rückweg über `~/.local/share/osca-neo-mobile/widget-before-20261223`. Insgesamt 212 Tests bestanden, davon sechs neue Tests mit simulierter Scriptable-Umgebung. Die Anzeige auf einem physischen iPhone wurde nicht geprüft.
+
 ## Digitale Live-Anzeige und Modellbestand
 
 Das Cockpit fragt die lokalen Strata-Endpunkte getrennt ab. Die Live-Tabelle führt Qwen3.8 und Qwen4 pro beobachtetem Dienst separat, auch wenn ein Modell entladen ist. Ein fehlender Messwert steht als Strich. Abfragen lösen keine Inferenz aus. Bei mehreren geladenen Ollama-Modellen bleiben die nicht eindeutig zuordenbaren Raten offen.

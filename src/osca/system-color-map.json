@@ -104,7 +104,8 @@
       "codex": "codex",
       "agy": "agy",
       "hermes": "hermes",
-      "orca": "pi"
+      "orca": "orca",
+      "pi": "pi"
     },
     "systemTiles": {
       "claudeQuota": "claude",

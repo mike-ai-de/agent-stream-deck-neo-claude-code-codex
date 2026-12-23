@@ -60,8 +60,8 @@ header{display:flex;align-items:center;justify-content:space-between;padding:2px
 .clock{color:var(--info);font-size:13px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;position:relative;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--white) 3%,transparent)}
 .ttl{position:absolute;top:6px;left:9px;font-size:9px;letter-spacing:.2em;color:var(--dim);font-weight:700}
-.ann{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-@media (max-width:380px){.ann{grid-template-columns:repeat(6,minmax(0,1fr))}.ann .lamp{grid-column:span 2}.ann #l-hermes,.ann #l-orca{grid-column:span 3}}
+.ann{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+@media (max-width:570px){.ann{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .lamp{border-radius:6px;padding:7px 4px 6px;text-align:center;background:var(--surface);border:1px solid var(--line);transition:all .4s}
 .lamp .n{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--actor)}
 .lamp .s{font-size:9px;margin-top:3px;color:var(--dim);letter-spacing:.08em;overflow-wrap:anywhere}
@@ -185,7 +185,8 @@ ${operationsStyles}
   <div class="lamp unknown" id="l-codex"><div class="n">CODEX</div><div class="s" id="s-codex">—</div></div>
   <div class="lamp unknown" id="l-agy"><div class="n">AGY</div><div class="s" id="s-agy">UNKNOWN</div></div>
   <div class="lamp unknown" id="l-hermes"><div class="n">HERMES</div><div class="s" id="s-hermes">—</div></div>
-  <div class="lamp unknown" id="l-orca"><div class="n">ORCA·PI</div><div class="s" id="s-orca">—</div></div>
+  <div class="lamp unknown" id="l-orca"><div class="n">ORCA</div><div class="s" id="s-orca">—</div></div>
+  <div class="lamp unknown" id="l-pi"><div class="n">PI</div><div class="s" id="s-pi">—</div></div>
  </div>
  <div class="llm" id="llm"><div class="n">LLM</div><div class="m mono" id="llmM">—</div><div class="p" id="llmP"></div></div></section>
  <div class="primary span">
@@ -379,6 +380,7 @@ function renderLiveModels(rows,stale){
   var name=modelCell(title,"div",modelLabel(row.model),"model-name");
   name.style.color=modelColors.get(row.model.toLowerCase())||engineColors[row.engine]||C.white;
   modelCell(title,"span",row.engine.toUpperCase(),"model-engine");
+  if(row.owner)modelCell(title,"span",row.owner,"model-context");
   var state=modelCell(tr,"td",modelStates[row.state]||modelStates.unknown,"model-state "+row.state);
   if(row.active!=null&&row.state!=="unloaded")modelCell(state,"span",row.active+" aktiv","model-context");
   modelCell(tr,"td",modelNumber(row.inputRate),row.inputRate==null?"mono missing":"mono in");
@@ -423,12 +425,14 @@ function renderImageGeneration(image){
 }
 function apply(f){
  data=f;lastFrame=Date.now();var a=f.agents;
- setLamp("claude",a.claude.lamp,a.claude.working?a.claude.working+" WORKING":a.claude.open+" OPEN");
+ setLamp("claude",a.claude.lamp,a.claude.working?a.claude.working+" WORKING"+(a.claudeBackground?" + BG":""):a.claudeBackground?"BG · PI":a.claude.open+" OPEN");
  setLamp("codex",a.codex.lamp,a.codex.working?a.codex.working+" WORKING":a.codex.partial?"PARTIAL":"IDLE");
  setLamp("agy",a.agy?a.agy.lamp:"unknown",a.agy?a.agy.state:"UNKNOWN");
- setLamp("hermes",a.hermes.lamp,a.hermes.lamp==="active"?"WORKING":a.hermes.lamp==="off"?"STOPPED":a.hermes.whatsapp==="connected"?"WA ✓":"IDLE");
- setLamp("orca",a.orca.lamp,a.orca.lamp==="off"?"CLOSED":"PI "+a.orca.piActive+"/"+a.orca.pi+" · "+a.orca.active+"/"+a.orca.terminals);
- var rows=f.modelInstances||[],working=rows.filter(function(row){return isGenerating(row);});
+ setLamp("hermes",a.hermes.lamp,a.hermes.lamp==="active"?(a.hermesOrigin||"WORKING"):a.hermes.lamp==="off"?"STOPPED":a.hermes.whatsapp==="connected"?"WA ✓":"IDLE");
+ setLamp("orca",a.orca.lamp,a.orca.lamp==="off"?"CLOSED":a.orca.active+"/"+a.orca.terminals);
+ var pi=a.pi;
+ setLamp("pi",pi?pi.lamp:"unknown",!pi||pi.lamp==="unknown"?"UNKNOWN":pi.working?pi.working+" WORKING":pi.open?pi.open+" OPEN":"CLOSED");
+ var rows=(f.modelInstances||[]).map(function(r){return Object.assign({},r,{owner:(a.owners||{})[r.id]});}),working=rows.filter(function(row){return isGenerating({phase:row.state});});
  var loaded=rows.filter(function(row){return row.state!=="unloaded";});
  $("llm").className="llm"+(loaded.length?" loaded":"");
  $("llmM").textContent=loaded.length?loaded.length+" GELADEN":"KEIN MODELL GELADEN";
@@ -465,7 +469,7 @@ function frame(now){
   gauge($("gGpu"),{min:0,max:100,color:C.gpu,value:f&&f.live.gpu!=null||sweep>0?anim.gpu:null,text:f&&f.live.gpu!=null?anim.gpu.toFixed(0):"—",label:"GPU",unit:"%",labels:true});
   vu($("vu"),now,dt);spark($("sCpu"),series("cpu"),0,100,C.cpu,false);spark($("sGpu"),series("gpu"),0,100,C.gpu,false);spark2($("sTps"),series("tps"),series("tin"));spark($("sTemp"),series("temp"),30,110,C.chip,false);
  }
- var age=Date.now()-lastFrame,ln=$("link");if(age>=2500&&$("s-agy").textContent!=="UNKNOWN")setLamp("agy","unknown","UNKNOWN");if(data&&age>=10000&&modelLiveKey!=="stale"){renderLiveModels([],true);renderImageGeneration(null);renderModelStock(data.modelCatalog||{state:"unavailable",models:[]},[]);}ln.className="link "+(age<2500?"ok":age<10000?"stale":"lost");$("linkT").textContent=age<2500?"DATA LINK":age<10000?"STALE":"NO LINK";
+ var age=Date.now()-lastFrame,ln=$("link");if(age>=2500&&$("s-agy").textContent!=="UNKNOWN")setLamp("agy","unknown","UNKNOWN");if(data&&age>=10000&&modelLiveKey!=="stale"){["claude","pi","orca","hermes"].forEach(function(id){setLamp(id,"unknown","UNKNOWN");});renderLiveModels([],true);renderImageGeneration(null);renderModelStock(data.modelCatalog||{state:"unavailable",models:[]},[]);}ln.className="link "+(age<2500?"ok":age<10000?"stale":"lost");$("linkT").textContent=age<2500?"DATA LINK":age<10000?"STALE":"NO LINK";
  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

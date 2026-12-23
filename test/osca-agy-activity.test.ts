@@ -94,6 +94,6 @@ describe("Antigravity App lifecycle", () => {
     expect(JSON.stringify(opened)).not.toContain("agyLaunch");
     expect(parseSensorLine(JSON.stringify({ t: now, agyLaunch: -1 }))?.agyLaunch).toBeUndefined();
     const ids = [...cockpitHtml("test").matchAll(/id="l-([a-z]+)"/g)].map(match => match[1]);
-    expect(ids).toEqual(["claude", "codex", "agy", "hermes", "orca"]);
+    expect(ids).toEqual(["claude", "codex", "agy", "hermes", "orca", "pi"]);
   });
 });
